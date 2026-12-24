@@ -9,7 +9,7 @@
 
 ## Evidence from this pass
 
-The local OpenMusic index imported 254,035 rows. Terminal tests cover exact score digests, four ABC-to-MusicXML conversions, seed timeline duration, SQLite prefix and accent search, archive pagination and the offline data path. A DOM-level integration check exercised the rendered notation, measure seek, piano selection, editing a local copy, XML download contents and full-archive browsing. Browser audio/video codecs, visual layout and desktop import were not exercised end to end in this environment. The environment rejected a localhost listener and browser automation rejected local file URLs. An owner-private Site was registered, but the source host did not resolve, so the Site remains unpublished.
+The local OpenMusic index imported 254,035 rows. Terminal tests cover exact score digests, four ABC-to-MusicXML conversions, seed timeline duration, SQLite prefix and accent search, archive pagination and the offline data path. A DOM-level integration check exercised the rendered notation, measure seek, piano selection, editing a local copy, XML download contents and full-archive browsing. The current Chorale MusicXML importer accepted all four exports and preserved their pitches. Browser audio/video codecs, visual layout and the desktop file picker were not exercised end to end in this environment. The environment rejected a localhost listener and browser automation rejected local file URLs. An owner-private Site was registered, but the source host did not resolve, so the Site remains unpublished.
 
 ## Next product decisions
 
