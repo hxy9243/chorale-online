@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find, read, and listen to music. Study a score, edit ABC notation, and take it into Chorale.">
+  <title>Chorale Online</title>
+  <link rel="icon" href="/assets/chorale.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/abcjs.js" defer></script>
+  <script src="/app.mjs" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Chorale Online home">
+      <img src="/assets/chorale.svg" alt="" width="29" height="29">
+      <span>Chorale <small>Online</small></span>
+    </a>
+    <nav class="modes" aria-label="Workspace">
+      <button id="libraryMode" class="on">Library</button>
+      <button id="studioMode">ABC Studio</button>
+    </nav>
+    <button id="headerImport" class="button subtle header-import" data-icon="external">Use in Chorale</button>
+  </header>
+  <div class="workspace">
+    <aside class="left" aria-label="Score library">
+      <div id="catalogControls">
+        <div class="rail-heading"><h2>Score library</h2><button id="closeCatalog" class="icon-button mobile" data-icon="close" aria-label="Close library"></button></div>
+        <label class="search" data-icon="search">
+          <input id="search" type="search" spellcheck="false" placeholder="Title, composer, or work…" aria-label="Search scores">
+          <kbd aria-hidden="true">/</kbd>
+        </label>
+        <div class="segments sources" role="group" aria-label="Search collection">
+          <button id="curatedTab" class="on">Playable</button>
+          <button id="archiveTab">Archive</button>
+        </div>
+        <div class="results-heading"><span id="resultLabel">Reviewed editions</span><span id="resultCount"></span></div>
+      </div>
+      <ul id="results" class="results"></ul>
+      <div id="pagination" class="pagination" hidden>
+        <button id="previousPage" class="icon-button" data-icon="left" aria-label="Previous page"></button>
+        <span id="pageLabel"></span>
+        <button id="nextPage" class="icon-button" data-icon="right" aria-label="Next page"></button>
+      </div>
+      <p id="archiveAttribution" class="archive-attribution" hidden>Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick. <a href="https://doi.org/10.5281/zenodo.15571083" target="_blank" rel="noreferrer">PDMX v9</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Fields normalized for search.</p>
+    </aside>
+    <main id="main" class="main">
+      <div class="reader">
+        <header class="reader-head">
+          <div class="breadcrumb"><button id="openCatalog" class="icon-button mobile" data-icon="library" aria-label="Open score library"></button><span id="readerTrail">Loading library…</span></div>
+          <h1 id="workTitle">Chorale Online</h1>
+          <div id="workMeta" class="work-meta"></div>
+        </header>
+        <div id="scoreToolbar" class="score-toolbar">
+          <div class="segments view-mode" role="group" aria-label="Score view">
+            <button id="sheetView" class="on" data-icon="score">Score</button>
+            <button id="pianoView" data-icon="piano">Piano</button>
+          </div>
+          <div class="toolbar-actions">
+            <button id="scoreEdit" class="button subtle" data-icon="code">Edit ABC</button>
+            <button id="scoreVideo" class="button subtle" data-icon="video">Video</button>
+            <button id="scoreDownload" class="button primary" data-icon="download">Download</button>
+          </div>
+        </div>
+        <section id="stage" class="stage" aria-label="Score reader">
+          <div id="paper" class="paper">
+            <div id="scoreEdition" class="paper-caption"></div>
+            <div id="notation"></div>
+            <div id="paperFoot" class="paper-foot"></div>
+          </div>
+          <div id="pianoStage" class="piano-stage" hidden>
+            <canvas id="pianoCanvas" width="1080" height="560" role="img" aria-label="Piano keyboard showing the playback notes"></canvas>
+          </div>
+        </section>
+        <section id="archiveDetail" class="archive-detail" hidden aria-label="Archive record"></section>
+      </div>
+    </main>
+    <aside class="right" aria-label="Score context">
+      <div id="studyPanel">
+        <div class="context-top">
+          <div class="context-title"><span class="context-icon" data-icon="note"></span><h2>Study notes</h2></div>
+          <div class="segments context-tabs" role="group" aria-label="Score context">
+            <button id="annotationsTab" class="on">Annotations</button>
+            <button id="editionTab">Edition</button>
+          </div>
+        </div>
+        <div id="contextBody" class="context-body"></div>
+      </div>
+      <section id="editorPanel" class="editor-panel" hidden>
+        <div class="context-top">
+          <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC Studio</h2></div>
+          <p>Edit here and preview the score as you type.</p>
+        </div>
+        <div class="editor-toolbar">
+          <button id="openAbc" class="button subtle" data-icon="folder">Open ABC</button>
+          <input type="file" id="abcFile" accept=".abc,.txt,text/plain" hidden>
+        </div>
+        <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
+        <p id="editorStatus" class="editor-status" role="status"></p>
+        <button id="convertXml" class="button primary wide" data-icon="download">Convert to MusicXML</button>
+      </section>
+    </aside>
+  </div>
+  <footer id="dock" class="dock" aria-label="Playback">
+    <div class="dock-track"><button id="restart" class="icon-button" data-icon="restart" aria-label="Start over"></button><div><strong id="nowTitle">Chorale Online</strong><span id="nowComposer"></span></div></div>
+    <div class="transport">
+      <button id="play" class="play" data-icon="play" aria-label="Play"></button>
+      <output id="elapsed">0:00</output>
+      <input id="seek" type="range" step="0.01" value="0" min="0" max="1" aria-label="Playback position">
+      <output id="duration">0:00</output>
+    </div>
+    <div class="dock-options">
+      <label class="tempo-label"><span class="sr-only">Playback speed</span><select id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
+      <button id="mute" class="icon-button" data-icon="volume" aria-label="Mute"></button>
+    </div>
+  </footer>
+  <dialog id="importDialog">
+    <div class="dialog-title"><h2 id="importTitle">Take this score with you</h2><button class="icon-button" data-close="importDialog" data-icon="close" aria-label="Close"></button></div>
+    <p id="importHelp">Download a file, then choose <strong>Import score</strong> in Chorale’s Files panel.</p>
+    <div class="download-options">
+      <button id="downloadXml" class="button primary" data-icon="download">MusicXML</button>
+      <button id="downloadAbc" class="button" data-icon="download">ABC notation</button>
+    </div>
+    <p id="downloadStatus" class="dialog-status" role="status"></p>
+    <a class="external-link" href="https://github.com/hxy9243/chorale/blob/main/INSTALL.md" target="_blank" rel="noreferrer">Chorale install guide ↗</a>
+  </dialog>
+  <dialog id="videoDialog">
+    <div class="dialog-title"><h2>Export video</h2><button id="closeVideo" class="icon-button" data-icon="close" aria-label="Close"></button></div>
+    <label class="video-choice">View <select id="videoView"><option value="sheet">Score</option><option value="piano">Piano waterfall</option></select></label>
+    <p>720p WebM with score audio. Keep this tab visible while the video records.</p>
+    <progress id="videoProgress" max="1" value="0" hidden></progress>
+    <p id="videoStatus" class="dialog-status" role="status"></p>
+    <div class="download-options"><button id="exportVideo" class="button primary" data-icon="video">Record video</button><button id="cancelVideo" class="button" hidden>Cancel</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>Enable JavaScript to use the score reader and ABC Studio.</noscript>
+</body>
+</html>

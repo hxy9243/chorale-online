@@ -16,14 +16,14 @@ args = parser.parse_args()
 def field(row, *names):
     for name in names:
         value = (row.get(name) or "").strip()
-        if value and value.lower() not in {"nan", "none", "null"}:
+        if value and value.lower() not in {"nan", "none", "null", "n/a", "na"}:
             return value[:350]
     return ""
 
 def records(reader):
     for number, row in enumerate(reader):
         title = field(row, "title", "movement_title", "song_name", "name")
-        composer = field(row, "composer", "artist")
+        composer = field(row, "composer", "composer_name", "artist", "artist_name")
         key = field(row, "keys", "key")
         instruments = field(row, "instruments", "instrumentation", "instrument")
         year = field(row, "year")

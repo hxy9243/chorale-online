@@ -12,7 +12,7 @@ V:B clef=bass
 V:M clef=bass
 K:C
 [V:R] x2 Gce Gce x2 Gce Gce | x2 Adf Adf x2 Adf Adf | x2 Gdf Gdf x2 Gdf Gdf | x2 Gce Gce x2 Gce Gce |
-[V:R] x2 Aea Aea x2 Aea Aea | x2 FAd FAd x2 FAd FAd | x2 Gdg Gdg x2 Gdg Gdg | x2 EGc EGc x2 EGc EGc |]
+[V:R] x2 Aea Aea x2 Aea Aea | x2 ^FAd FAd x2 FAd FAd | x2 Gdg Gdg x2 Gdg Gdg | x2 EGc EGc x2 EGc EGc |]
 [V:B] C8 C8 | C8 C8 | B,8 B,8 | C8 C8 |
 [V:B] C8 C8 | C8 C8 | B,8 B,8 | B,8 B,8 |]
 [V:M] x E7 x E7 | x D7 x D7 | x D7 x D7 | x E7 x E7 |
