@@ -1,0 +1,19 @@
+X:1
+T:Prelude in C major, BWV 846
+C:Johann Sebastian Bach
+O:The Well-Tempered Clavier, Book I
+N:Measures 1–8. Source: Bach-Gesellschaft Ausgabe 14, ed. Franz Kroll, Leipzig, 1866, plate B.W. XIV.
+M:4/4
+L:1/16
+Q:1/4=72
+%%score { R | ( B M ) }
+V:R clef=treble
+V:B clef=bass
+V:M clef=bass
+K:C
+[V:R] x2 Gce Gce x2 Gce Gce | x2 Adf Adf x2 Adf Adf | x2 Gdf Gdf x2 Gdf Gdf | x2 Gce Gce x2 Gce Gce |
+[V:R] x2 Aea Aea x2 Aea Aea | x2 FAd FAd x2 FAd FAd | x2 Gdg Gdg x2 Gdg Gdg | x2 EGc EGc x2 EGc EGc |]
+[V:B] C8 C8 | C8 C8 | B,8 B,8 | C8 C8 |
+[V:B] C8 C8 | C8 C8 | B,8 B,8 | B,8 B,8 |]
+[V:M] x E7 x E7 | x D7 x D7 | x D7 x D7 | x E7 x E7 |
+[V:M] x E7 x E7 | x D7 x D7 | x D7 x D7 | x C7 x C7 |]

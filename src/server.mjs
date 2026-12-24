@@ -1,0 +1,59 @@
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openArchive } from './archive.mjs';
+
+const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+const archive = openArchive(process.env.CHORALE_ARCHIVE ?? '.state/archive.sqlite');
+const types = {
+  '.abc': 'text/plain; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+const host = '127.0.0.1';
+const port = Number(process.env.PORT || 4178);
+const allowedHosts = new Set([host + ':' + port, 'localhost:' + port, host, 'localhost']);
+const json = (res, data) => res.writeHead(200, { 'Content-Type': types['.json'] }).end(JSON.stringify(data));
+
+createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (!allowedHosts.has(req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') {
+    return res.writeHead(403).end('Local access only');
+  }
+  if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/archive') {
+      const page = Math.min(12_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
+      const query = url.searchParams.get('q') ?? '';
+      return json(res, {
+        info: archive?.info ?? null,
+        page,
+        ...archive?.search(query, page),
+      });
+    }
+    const route = decodeURIComponent(url.pathname);
+    const file = resolve(publicDir, route === '/' ? 'index.html' : '.' + route);
+    if (!file.startsWith(publicDir + sep) || !types[extname(file)]) return res.writeHead(404).end();
+    const entry = await stat(file).catch(() => null);
+    if (!entry?.isFile()) return res.writeHead(404).end();
+    res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': entry.size });
+    if (req.method === 'HEAD') return res.end();
+    if (extname(file) === '.html') return res.end(await readFile(file));
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  } catch (error) {
+    if (!res.headersSent) res.writeHead(error instanceof URIError ? 400 : 500);
+    res.end();
+    if (!(error instanceof URIError)) console.error(error);
+  }
+}).listen(port, host, () => console.log('Chorale Online · http://' + host + ':' + port));

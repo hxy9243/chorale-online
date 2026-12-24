@@ -1,0 +1,67 @@
+[
+  {
+    "id": "bach-bwv846",
+    "title": "Prelude in C major",
+    "composer": "Johann Sebastian Bach",
+    "work": "BWV 846",
+    "collection": "The Well-Tempered Clavier, Book I",
+    "instrument": "Piano",
+    "period": "Baroque",
+    "scope": "Measures 1–8",
+    "edition": "Bach-Gesellschaft Ausgabe, Vol. 14 · Franz Kroll · Breitkopf & Härtel, 1866",
+    "source": "https://imslp.org/wiki/Prelude_and_Fugue_in_C_major,_BWV_846_(Bach,_Johann_Sebastian)",
+    "annotations": [
+      {"from": 1, "to": 2, "label": "Listen for the bass", "kind": "Listening", "text": "The low C holds while the upper notes change from C major to D minor seventh over C. Listen for the harmony moving above the same foundation."},
+      {"from": 3, "to": 4, "label": "Dominant to tonic", "kind": "Harmony", "text": "The G seventh over B gains tension from the interval between B and F. Both notes move by step when the C-major figure returns."},
+      {"from": 5, "to": 8, "label": "Same pattern, new harmony", "kind": "Texture", "text": "The rhythm stays fixed while the upper notes shift. Follow the lowest note through C, C, B, B, and compare the sonorities above it."}
+    ]
+  },
+  {
+    "id": "mozart-k545",
+    "title": "Piano Sonata in C major",
+    "composer": "Wolfgang Amadeus Mozart",
+    "work": "K. 545",
+    "collection": "I. Allegro",
+    "instrument": "Piano",
+    "period": "Classical",
+    "scope": "Measures 1–4",
+    "edition": "Wolfgang Amadeus Mozarts Werke, Serie XX · Breitkopf & Härtel, 1878",
+    "source": "https://imslp.org/wiki/Piano_Sonata_No.16_in_C_major,_K.545_(Mozart,_Wolfgang_Amadeus)",
+    "annotations": [
+      {"from": 1, "to": 2, "label": "Alberti bass", "kind": "Texture", "text": "In the opening figure, the left hand plays low–high–middle–high. Listen for the upper note repeating under the right hand’s longer melody."},
+      {"from": 3, "to": 4, "label": "The answer", "kind": "Listening", "text": "The melody leaps up before stepping back down. Compare its ending with the longer note that closes the first two bars."}
+    ]
+  },
+  {
+    "id": "petzold-anh114",
+    "title": "Minuet in G major",
+    "composer": "Christian Petzold",
+    "work": "BWV Anh. 114",
+    "collection": "Notebook for Anna Magdalena Bach",
+    "instrument": "Keyboard",
+    "period": "Baroque",
+    "scope": "Melody · measures 1–8",
+    "edition": "Bach-Gesellschaft Ausgabe, Vol. 43.2 · Paul Waldersee · Breitkopf & Härtel, 1894",
+    "source": "https://imslp.org/wiki/Minuet_in_G_major_(Pezold,_Christian)",
+    "annotations": [
+      {"from": 1, "to": 4, "label": "A dance in three", "kind": "Meter", "text": "Tap three steady beats per bar while listening. The short steps at the end of bars 1 and 3 lead to a longer note on the next downbeat."},
+      {"from": 5, "to": 8, "label": "The answering phrase", "kind": "Listening", "text": "The descending turns answer the earlier rises. The longer A at bar 8 gives this excerpt a place to breathe."}
+    ]
+  },
+  {
+    "id": "beethoven-op125",
+    "title": "Ode to Joy",
+    "composer": "Ludwig van Beethoven",
+    "work": "Op. 125",
+    "collection": "Symphony No. 9 · IV. Finale",
+    "instrument": "Cello",
+    "period": "Classical",
+    "scope": "Cello theme · first eight measures",
+    "edition": "Ludwig van Beethovens Werke, Serie I, No. 9 · Breitkopf & Härtel, 1863",
+    "source": "https://imslp.org/wiki/Symphony_No.9,_Op.125_(Beethoven,_Ludwig_van)",
+    "annotations": [
+      {"from": 1, "to": 4, "label": "The first ending", "kind": "Listening", "text": "The phrase reaches up to A and walks back down. At the first ending it stops on E, one step above the home note D."},
+      {"from": 5, "to": 8, "label": "The return to D", "kind": "Form", "text": "The first three bars return. In the answer, the last bar changes and the melody settles on D."}
+    ]
+  }
+]
