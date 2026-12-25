@@ -1,4 +1,7 @@
+import { catalogResponse, isCatalogRequest } from './catalog.mjs';
+
 let indexed;
+let staticCatalog;
 const fold = (value) => (value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const tokens = (value) => fold(value).match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -23,13 +26,24 @@ function previewArchive(data, params) {
   return { info: data.info, page, results, matches };
 }
 
-export function getResource(path) {
+export async function getResource(path) {
   const data = globalThis.choralePreview;
-  if (!data) return fetch(path);
   const url = new URL(path, 'http://localhost');
-  if (url.pathname === '/catalog.json') return Promise.resolve(Response.json(data.catalog));
-  if (url.pathname === '/api/archive') return Promise.resolve(Response.json(previewArchive(data.archive, url.searchParams)));
+  if (!data) {
+    const response = await fetch(path);
+    if (!isCatalogRequest(url) || response.status !== 404) return response;
+    // Static hosts can still use the checked-in catalog when there is no API handler.
+    if (!staticCatalog) {
+      const fixture = await fetch('/catalog.json');
+      if (!fixture.ok) return response;
+      staticCatalog = await fixture.json();
+    }
+    return Response.json(catalogResponse(staticCatalog, url));
+  }
+  if (isCatalogRequest(url)) return Response.json(catalogResponse(data.catalog, url));
+  if (url.pathname === '/catalog.json') return Response.json(data.catalog);
+  if (url.pathname === '/api/archive') return Response.json(previewArchive(data.archive, url.searchParams));
   const name = url.pathname.match(/^\/scores\/([a-z\d-]+)\.abc$/)?.[1];
-  if (name && data.scores[name]) return Promise.resolve(new Response(data.scores[name]));
-  return Promise.resolve(new Response('Missing preview asset', { status: 404 }));
+  if (name && data.scores[name]) return new Response(data.scores[name]);
+  return new Response('Missing preview asset', { status: 404 });
 }

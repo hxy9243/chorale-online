@@ -12,20 +12,80 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Chorale Online home">
+    <a class="brand" href="/" data-page="landing" aria-label="Chorale Online home">
       <img src="/assets/chorale.svg" alt="" width="29" height="29">
       <span>Chorale <small>Online</small></span>
     </a>
-    <nav class="modes" aria-label="Workspace">
-      <button id="libraryMode" class="on">Library</button>
-      <button id="studioMode">ABC Studio</button>
+    <nav class="modes" aria-label="Main navigation">
+      <a href="/studio" data-page="studio">Studio</a>
+      <a href="/about" data-page="about">About</a>
     </nav>
-    <button id="headerImport" class="button subtle header-import" data-icon="external">Use in Chorale</button>
+    <button id="headerImport" class="button subtle header-import" data-icon="external" hidden>Use in Chorale</button>
   </header>
-  <div class="workspace">
-    <aside class="left" aria-label="Score library">
+  <main id="landing" class="landing" hidden>
+    <header class="landing-hero">
+      <h1>Chorale Online</h1>
+      <p>Public-domain sheet music to read and play.</p>
+      <form id="landingSearchForm" class="landing-search" role="search" aria-label="Score catalog">
+        <span class="landing-search-icon" data-icon="search"></span>
+        <input id="landingSearch" name="q" type="search" placeholder="Title or composer" aria-label="Search scores" autocomplete="off" spellcheck="false">
+        <button class="button primary" type="submit">Search</button>
+      </form>
+    </header>
+    <section class="landing-collection" aria-labelledby="landingCollectionTitle">
+      <div class="landing-collection-head">
+        <h2 id="landingCollectionTitle">Discover scores</h2>
+        <button id="shuffleScores" class="button subtle" type="button" data-icon="shuffle">Shuffle</button>
+      </div>
+      <p id="landingStatus" class="landing-status" role="status"></p>
+      <ul id="landingScores" class="landing-scores"></ul>
+    </section>
+  </main>
+  <main id="about" class="about" hidden>
+    <article class="about-content">
+      <h1>About Chorale Online</h1>
+      <p>Chorale Online is a browser workspace for reading, listening to, and editing scores.</p>
+      <section>
+        <h2>The score catalog</h2>
+        <p>Search and play excerpts from reviewed public-domain editions. Each score includes its source edition and study notes.</p>
+        <a class="button" href="/" data-page="landing">Browse scores</a>
+      </section>
+      <section>
+        <h2>Your Studio</h2>
+        <p>Bookmark scores and keep your ABC drafts in this browser. In Studio you can import ABC files, edit notation with a live score preview, and export ABC or MusicXML.</p>
+        <a class="button" href="/studio" data-page="studio">Open Studio</a>
+      </section>
+    </article>
+  </main>
+  <template id="scoreCard">
+    <li>
+      <a class="score-card" target="_blank" rel="noopener">
+        <div class="score-thumbnail" aria-hidden="true"></div>
+        <div class="score-card-details">
+          <div class="score-card-copy">
+            <h3 class="score-card-title"></h3>
+            <p class="score-card-composer"></p>
+          </div>
+          <span class="score-card-open" aria-hidden="true">↗</span>
+        </div>
+        <span class="sr-only"> (opens in a new tab)</span>
+      </a>
+    </li>
+  </template>
+  <div id="workspace" class="workspace" hidden>
+    <aside class="left" aria-labelledby="railTitle">
+      <div class="rail-heading"><h2 id="railTitle">Score library</h2><button id="closeCatalog" class="icon-button mobile" data-icon="close" aria-label="Close library"></button></div>
+      <div id="personalLibrary" class="personal-library" hidden>
+        <section aria-labelledby="bookmarksTitle">
+          <h3 id="bookmarksTitle">Bookmarked scores</h3>
+          <ul id="bookmarkedScores" class="results"></ul>
+        </section>
+        <section aria-labelledby="draftsTitle">
+          <h3 id="draftsTitle">ABC drafts</h3>
+          <ul id="savedDrafts" class="results"></ul>
+        </section>
+      </div>
       <div id="catalogControls">
-        <div class="rail-heading"><h2>Score library</h2><button id="closeCatalog" class="icon-button mobile" data-icon="close" aria-label="Close library"></button></div>
         <label class="search" data-icon="search">
           <input id="search" type="search" spellcheck="false" placeholder="Title, composer, or work…" aria-label="Search scores">
           <kbd aria-hidden="true">/</kbd>
@@ -48,7 +108,7 @@
     <main id="main" class="main">
       <div class="reader">
         <header class="reader-head">
-          <div class="breadcrumb"><button id="openCatalog" class="icon-button mobile" data-icon="library" aria-label="Open score library"></button><span id="readerTrail">Loading library…</span></div>
+          <div class="breadcrumb"><button id="openCatalog" class="icon-button mobile" data-icon="library" aria-label="Open score library"><span id="mobileLibraryLabel" hidden>My library</span></button><span id="readerTrail">Loading library…</span><a id="studioScoreLink" hidden>Back to score</a></div>
           <h1 id="workTitle">Chorale Online</h1>
           <div id="workMeta" class="work-meta"></div>
         </header>
@@ -58,6 +118,7 @@
             <button id="pianoView" data-icon="piano">Piano</button>
           </div>
           <div class="toolbar-actions">
+            <button id="bookmarkScore" class="icon-button bookmark-button" data-icon="bookmark" aria-label="Bookmark score" aria-pressed="false" title="Bookmark score"></button>
             <button id="scoreEdit" class="button subtle" data-icon="code">Edit ABC</button>
             <button id="scoreVideo" class="button subtle" data-icon="video">Video</button>
             <button id="scoreDownload" class="button primary" data-icon="download">Download</button>
@@ -89,20 +150,22 @@
       </div>
       <section id="editorPanel" class="editor-panel" hidden>
         <div class="context-top">
-          <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC Studio</h2></div>
-          <p>Edit here and preview the score as you type.</p>
+          <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC editor</h2></div>
+          <p>Edit ABC and preview the score as you type. Drafts are saved in this browser.</p>
         </div>
         <div class="editor-toolbar">
+          <button id="newDraft" class="button subtle" data-icon="plus">New draft</button>
           <button id="openAbc" class="button subtle" data-icon="folder">Open ABC</button>
           <input type="file" id="abcFile" accept=".abc,.txt,text/plain" hidden>
         </div>
         <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
         <p id="editorStatus" class="editor-status" role="status"></p>
+        <p id="draftStorageStatus" class="editor-status error" role="status" hidden></p>
         <button id="convertXml" class="button primary wide" data-icon="download">Convert to MusicXML</button>
       </section>
     </aside>
   </div>
-  <footer id="dock" class="dock" aria-label="Playback">
+  <footer id="dock" class="dock" aria-label="Playback" hidden>
     <div class="dock-track"><button id="restart" class="icon-button" data-icon="restart" aria-label="Start over"></button><div><strong id="nowTitle">Chorale Online</strong><span id="nowComposer"></span></div></div>
     <div class="transport">
       <button id="play" class="play" data-icon="play" aria-label="Play"></button>

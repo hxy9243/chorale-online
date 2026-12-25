@@ -3,6 +3,10 @@ import { exportMusicXml } from './musicxml.mjs';
 import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
+import { searchCatalog } from './catalog.mjs';
+import { initLanding } from './landing.mjs';
+import { pagePaths, readRoute, routeUrl } from './routes.mjs';
+import { bookmarkedScores, findDraft, migrateTabDrafts, newDraft, saveDraft, savedDrafts, setBookmarked } from './user-library.mjs';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, classes, value) => {
@@ -13,6 +17,7 @@ const h = (tag, classes, value) => {
 };
 const iconPaths = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  shuffle: '<path d="M3 7h3c5 0 6 10 11 10h4m-4-4 4 4-4 4M3 17h3c2 0 3.4-1.7 4.6-4m2.8-3.2C14.4 8.2 15.5 7 17 7h4m-4-4 4 4-4 4"/>',
   score: '<path d="M5 2.5h10l4 4v15H5zM14.5 2.5V7H19M8 11h8m-8 4h8m-8 4h5"/>',
   piano: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M7.5 5v14M12 5v14m4.5-14v14M6.5 6v6m4.5-6v6m4.5-6v6"/>',
   code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>',
@@ -30,6 +35,8 @@ const iconPaths = {
   right: '<path d="m10 5 7 7-7 7"/>',
   close: '<path d="m6 6 12 12m0-12L6 18"/>',
   library: '<path d="M4 4h5v16H4zm7 0h4v16h-4zm5 1 3-1 4 15-3 1z"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
 };
 function setIcon(node, key) {
   node.querySelector(':scope > svg.icon')?.remove();
@@ -49,12 +56,13 @@ document.querySelectorAll('[data-icon]').forEach((node) => setIcon(node, node.da
 
 let catalog = [];
 let downloadApi = false;
+let catalogRequest;
 const scoreCache = new Map();
-const studioPlaceholder = { title: 'ABC Studio', composer: '', collection: 'Private workspace' };
+const studioPlaceholder = { title: 'Studio', composer: '', collection: 'ABC workspace' };
 const state = {
   mode: 'library', source: 'curated', tab: 'annotations', view: 'sheet',
   archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
-  entry: null, studioOrigin: null, sourceAbc: '', timeline: null, position: 0,
+  entry: null, studioOrigin: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
   currentEvent: -1, currentMeasure: -1, activeNotes: [],
   rate: 1, muted: false,
 };
@@ -64,25 +72,27 @@ let waterfall;
 let playToken = 0;
 let renderToken = 0;
 let archiveToken = 0;
+let locationToken = 0;
 let pendingSearch, pendingDraft, toastTimer, recording;
 const notation = $('notation');
-const storageKey = 'chorale-online-abc-v2';
-const drafts = storedDraft();
+const standalone = Boolean(globalThis.choralePreview);
+const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
+const showLandingScores = initLanding(loadScore, (id) => siteUrl('library', { score: id }));
 
-function storedDraft() {
-  try {
-    const data = JSON.parse(sessionStorage.getItem(storageKey));
-    if (data?.abc) return data;
-  } catch { /* Browser storage may be unavailable. */ }
-  return { abc: {}, last: 'free' };
+function draftRoute(draft) {
+  return draft.score ? { score: draft.score } : { draft: draft.id };
 }
-function storeDraft() {
-  const id = state.studioOrigin?.id ?? 'free';
-  drafts.abc[id] = $('abcEditor').value;
-  drafts.last = id;
-  try {
-    sessionStorage.setItem(storageKey, JSON.stringify(drafts));
-  } catch { /* The current draft still works when storage is full or disabled. */ }
+
+function storeDraft(replaceUrl = true) {
+  const draft = state.studioDraft;
+  draft.abc = $('abcEditor').value;
+  draft.updated = Date.now();
+  const saved = saveDraft(draft);
+  $('draftStorageStatus').hidden = saved;
+  if (!saved) $('draftStorageStatus').textContent = 'Browser storage is unavailable. Download ABC to keep this draft.';
+  updatePersonalLibrary();
+  if (saved && replaceUrl) writeLocation('studio', draftRoute(draft), true);
+  return saved;
 }
 function pressed(id, active) {
   $(id).classList.toggle('on', active);
@@ -105,17 +115,53 @@ function toast(message) {
 function labelFor(work) {
   return [work.composer, work.work ?? work.musical_key, work.instruments].filter(Boolean).join(' · ');
 }
-function fold(text) {
-  return (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function draftTitle(abc) {
+  return abc.match(/^T:[ \t]*(.+)$/m)?.[1]?.trim();
 }
-function filterCatalog(query) {
-  const terms = fold(query).split(' ').filter(Boolean);
-  return catalog.filter((item) => {
-    const key = fold([item.title, item.composer, item.work, item.collection, item.instrument, item.period].join(' '));
-    return terms.every((term) => key.includes(term));
+
+function libraryLink(title, detail, href, icon, current = false) {
+  const row = h('li');
+  const link = h('a', 'result' + (current ? ' selected' : ''));
+  link.href = href;
+  if (current) link.setAttribute('aria-current', 'page');
+  const tile = h('span', 'tile');
+  setIcon(tile, icon);
+  const copy = h('span', 'result-copy');
+  copy.append(h('strong', '', title));
+  if (detail) copy.append(h('small', '', detail));
+  link.append(tile, copy);
+  row.append(link);
+  return row;
+}
+
+function updatePersonalLibrary() {
+  const bookmarks = new Set(bookmarkedScores());
+  const scores = catalog.filter((score) => bookmarks.has(score.id)).map((score) => {
+    const row = libraryLink(score.title, labelFor(score), siteUrl('library', { score: score.id }), 'bookmark');
+    const link = row.firstElementChild;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return row;
   });
+  if (!scores.length) scores.push(h('li', 'result-empty', 'Bookmark a catalog score to save it here.'));
+  $('bookmarkedScores').replaceChildren(...scores);
+  const drafts = savedDrafts().map((draft) => libraryLink(draftTitle(draft.abc) || draft.name || 'Untitled draft',
+    null, siteUrl('studio', draftRoute(draft)), 'code', draft.id === state.studioDraft?.id));
+  if (!drafts.length) drafts.push(h('li', 'result-empty', 'Edited and imported ABC drafts appear here.'));
+  $('savedDrafts').replaceChildren(...drafts);
 }
+
+function updateBookmark() {
+  const button = $('bookmarkScore');
+  const score = state.mode === 'library' && !state.archiveDetail ? state.entry : null;
+  button.hidden = !score;
+  const saved = score && bookmarkedScores().includes(score.id);
+  const label = saved ? 'Remove bookmark' : 'Bookmark score';
+  button.setAttribute('aria-pressed', String(Boolean(saved)));
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
+
 function updateResults(message) {
   const isArchive = state.source === 'archive';
   pressed('curatedTab', !isArchive);
@@ -124,7 +170,7 @@ function updateResults(message) {
   $('archiveAttribution').hidden = !isArchive || state.archive?.source !== 'pdmx';
   $('archiveKeyFallback').hidden = !isArchive || !state.keyFallback || !!message;
   const query = $('search').value.trim();
-  const items = isArchive ? state.archiveList : filterCatalog(query);
+  const items = isArchive ? state.archiveList : searchCatalog(catalog, query);
   const count = isArchive ? (query ? state.matches : state.archive?.count) : items.length;
   $('resultCount').textContent = count == null ? '' : count.toLocaleString();
   const root = $('results');
@@ -195,10 +241,9 @@ function updateSearch() {
 
 function currentWork() {
   if (state.mode === 'studio') {
-    const header = (key) => state.sourceAbc.match(new RegExp('^' + key + ':\\s*(.+)$', 'm'))?.[1]?.trim();
     return { ...(state.studioOrigin ?? studioPlaceholder),
-      title: header('T') ?? studioPlaceholder.title,
-      composer: header('C') ?? state.studioOrigin?.composer ?? '',
+      title: draftTitle(state.sourceAbc) || state.studioDraft?.name || studioPlaceholder.title,
+      composer: state.sourceAbc.match(/^C:[ \t]*(.+)$/m)?.[1]?.trim() ?? state.studioOrigin?.composer ?? '',
       collection: studioPlaceholder.collection,
     };
   }
@@ -208,8 +253,27 @@ function currentWork() {
 function setMode(mode) {
   state.mode = mode;
   const studio = mode === 'studio';
-  pressed('libraryMode', !studio);
-  pressed('studioMode', studio);
+  const workspace = studio || mode === 'library';
+  $('landing').hidden = mode !== 'landing';
+  $('about').hidden = mode !== 'about';
+  $('workspace').hidden = !workspace;
+  $('dock').hidden = !workspace;
+  $('headerImport').hidden = !workspace;
+  document.body.classList.remove('catalog-open');
+  for (const link of document.querySelectorAll('.modes [data-page]')) {
+    if (link.dataset.page === mode) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  $('railTitle').textContent = studio ? 'My library' : 'Score library';
+  $('openCatalog').setAttribute('aria-label', studio ? 'Open my library' : 'Open score library');
+  $('mobileLibraryLabel').hidden = !studio;
+  $('personalLibrary').hidden = !studio;
+  $('catalogControls').hidden = studio;
+  $('results').hidden = studio;
+  if (studio) {
+    $('pagination').hidden = true;
+    $('archiveAttribution').hidden = true;
+  }
   $('studyPanel').hidden = studio;
   $('editorPanel').hidden = !studio;
   $('scoreEdit').hidden = studio;
@@ -217,14 +281,20 @@ function setMode(mode) {
   $('scoreToolbar').hidden = false;
   $('stage').hidden = false;
   document.body.classList.toggle('studio', studio);
+  updateBookmark();
 }
 function mainHeading(work) {
+  document.title = work.title + ' · Chorale Online';
   $('readerTrail').textContent = work.collection ?? 'Private archive';
   $('workTitle').textContent = work.title;
   splitMeta($('workMeta'), [work.composer, work.work, work.instrument, work.period]);
   $('nowTitle').textContent = work.title;
   $('nowComposer').textContent = work.composer ?? '';
   const studio = state.mode === 'studio';
+  const origin = studio && state.studioOrigin;
+  $('readerTrail').hidden = Boolean(origin);
+  $('studioScoreLink').hidden = !origin;
+  if (origin) $('studioScoreLink').href = siteUrl('library', { score: origin.id });
   $('scoreEdition').replaceChildren(h('span', '', studio ? 'ABC preview' : 'Score excerpt'),
     h('span', '', studio ? 'Browser draft' : work.scope));
   $('paperFoot').replaceChildren(h('span', '', studio ? 'ABC notation' : work.edition),
@@ -292,16 +362,29 @@ function showArchive(item) {
   root.append(details);
   context();
   updateResults();
-  writeLocation(null);
+  writeLocation('library');
 }
 
-function writeLocation(work, mode = 'library') {
-  const next = new URL(location.href);
-  next.search = work ? '?score=' + encodeURIComponent(work.id) : '';
-  if (mode === 'studio') next.searchParams.set('view', 'abc');
-  if (next.search === location.search) return;
-  try { history.pushState({}, '', next); }
+function writeLocation(page, params, replace = false) {
+  const next = siteUrl(page, params);
+  if (next.href === location.href) return;
+  locationToken++;
+  try { history[replace ? 'replaceState' : 'pushState']({}, '', next); }
   catch { /* Some local previews restrict URL updates. */ }
+}
+
+function loadScore(id) {
+  if (!scoreCache.has(id)) {
+    const request = getResource('/scores/' + encodeURIComponent(id) + '.abc').then((response) => {
+      if (!response.ok) throw scoreRequestError(response, 'The score could not be loaded.');
+      return response.text();
+    }).catch((error) => {
+      scoreCache.delete(id);
+      throw error;
+    });
+    scoreCache.set(id, request);
+  }
+  return scoreCache.get(id);
 }
 
 async function selectScore(work, updateUrl = false) {
@@ -316,36 +399,34 @@ async function selectScore(work, updateUrl = false) {
   mainHeading(work);
   context();
   updateResults();
-  if (updateUrl) writeLocation(work);
+  if (updateUrl) writeLocation('library', { score: work.id });
   notation.replaceChildren(h('p', '', 'Loading notation…'));
   try {
-    let abc = scoreCache.get(work.id);
-    if (!abc) {
-      const response = await getResource('/scores/' + encodeURIComponent(work.id) + '.abc');
-      if (!response.ok) throw scoreRequestError(response, 'The score could not be loaded.');
-      abc = await response.text();
-      scoreCache.set(work.id, abc);
-    }
+    const abc = await loadScore(work.id);
     if (token === renderToken) drawScore(abc);
   } catch (error) {
     if (token === renderToken) notation.replaceChildren(h('p', '', error.message));
   }
 }
-function openStudio(copy = false, updateUrl = true) {
+function openStudio(draft, origin = null) {
   renderToken++;
   clearTimeout(pendingDraft);
-  if (copy && state.sourceAbc && state.entry) {
-    state.studioOrigin = state.entry;
-    $('abcEditor').value = drafts.abc[state.entry.id] ?? state.sourceAbc;
-    storeDraft();
-  }
+  state.studioDraft = draft;
+  state.studioOrigin = origin;
+  $('abcEditor').value = draft.abc;
+  $('draftStorageStatus').hidden = true;
   state.archiveDetail = null;
   setMode('studio');
   setView('sheet');
-  updateResults();
+  updatePersonalLibrary();
   drawDraft();
-  if (updateUrl) writeLocation(state.studioOrigin, 'studio');
-  if (copy) $('abcEditor').focus({ preventScroll: true });
+}
+
+function editDraft(draft, origin) {
+  openStudio(draft, origin);
+  const saved = storeDraft(false);
+  writeLocation('studio', saved || origin ? draftRoute(draft) : {});
+  $('abcEditor').focus({ preventScroll: true });
 }
 
 function resetScore() {
@@ -376,7 +457,7 @@ function drawScore(raw) {
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
   const [tune] = window.ABCJS.renderAbc(notation, display, {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
-    staffwidth: 690, foregroundColor: '#26231d',
+    staffwidth: 690, foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
     clickListener(element) {
       const timing = state.timeline?.events.find((event) => event.startChar === element.startChar
@@ -669,9 +750,18 @@ $('archiveTab').addEventListener('click', () => {
 });
 $('previousPage').addEventListener('click', () => { state.page--; archiveSearch(); });
 $('nextPage').addEventListener('click', () => { state.page++; archiveSearch(); });
-$('libraryMode').addEventListener('click', () => selectScore(state.entry ?? catalog[0], true));
-$('studioMode').addEventListener('click', () => { if (state.mode !== 'studio') openStudio(); });
-$('scoreEdit').addEventListener('click', () => openStudio(true));
+$('bookmarkScore').addEventListener('click', () => {
+  const { id } = state.entry;
+  const shouldSave = !bookmarkedScores().includes(id);
+  if (!setBookmarked(id, shouldSave)) toast('Browser storage is unavailable.');
+  updateBookmark();
+});
+$('scoreEdit').addEventListener('click', () => {
+  const origin = state.entry;
+  if (!origin || !state.sourceAbc) return;
+  const draft = findDraft(`score-${origin.id}`) ?? { ...newDraft({ score: origin.id }), abc: state.sourceAbc };
+  editDraft(draft, origin);
+});
 $('sheetView').addEventListener('click', () => setView('sheet'));
 $('pianoView').addEventListener('click', () => setView('piano'));
 $('annotationsTab').addEventListener('click', () => { state.tab = 'annotations'; context(); });
@@ -696,6 +786,7 @@ $('abcEditor').addEventListener('input', () => {
   clearTimeout(pendingDraft);
   pendingDraft = setTimeout(drawDraft, 230);
 });
+$('newDraft').addEventListener('click', () => editDraft(newDraft()));
 $('openAbc').addEventListener('click', () => $('abcFile').click());
 $('abcFile').addEventListener('change', async () => {
   const file = $('abcFile').files[0];
@@ -705,11 +796,8 @@ $('abcFile').addEventListener('change', async () => {
   try {
     const abc = await file.text();
     if (state.mode !== 'studio') return;
-    $('abcEditor').value = abc.trimStart();
-    state.studioOrigin = null;
-    drawDraft();
-    storeDraft();
-    writeLocation(null, 'studio');
+    const name = file.name.replace(/\.(abc|txt)$/i, '');
+    editDraft({ ...newDraft({ name }), abc: abc.trimStart() });
   } catch { toast('The ABC file could not be read.'); }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
@@ -728,9 +816,15 @@ $('videoDialog').addEventListener('cancel', () => recording?.abort());
 document.querySelectorAll('[data-close]').forEach((node) => {
   node.addEventListener('click', () => $(node.dataset.close).close());
 });
+function focusLibrary() {
+  if (state.mode === 'studio') {
+    const first = $('personalLibrary').querySelector('a');
+    (first ?? $('closeCatalog')).focus();
+  } else $('search').focus();
+}
 $('openCatalog').addEventListener('click', () => {
   document.body.classList.toggle('catalog-open');
-  if (document.body.classList.contains('catalog-open')) $('search').focus();
+  if (document.body.classList.contains('catalog-open')) focusLibrary();
 });
 $('closeCatalog').addEventListener('click', () => {
   document.body.classList.remove('catalog-open');
@@ -738,45 +832,81 @@ $('closeCatalog').addEventListener('click', () => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')
-    || event.target.closest('input,textarea,select,button,a') || event.target.isContentEditable) return;
-  if (event.key === '/') {
+    || event.target.closest('input,textarea,select') || event.target.isContentEditable) return;
+  if (event.key === '/' && state.mode !== 'about') {
     event.preventDefault();
-    document.body.classList.add('catalog-open');
-    $('search').focus();
-  } else if (event.code === 'Space' && state.timeline) {
+    if (state.mode === 'landing') $('landingSearch').focus();
+    else {
+      document.body.classList.add('catalog-open');
+      focusLibrary();
+    }
+  } else if (event.code === 'Space' && state.timeline && !event.target.closest('button,a')) {
     event.preventDefault();
     togglePlayback();
   }
 });
 
-async function openLocation() {
-  const params = new URLSearchParams(location.search);
-  const id = params.get('score');
-  const entry = catalog.find((item) => item.id === id);
-  if (params.get('view') === 'abc') {
-    if (entry && state.studioOrigin?.id !== entry.id) {
-      await selectScore(entry);
-      openStudio(true, false);
-    } else openStudio(false, false);
-  } else await selectScore(entry ?? catalog[0]);
-}
-async function init() {
-  try {
-    const response = await getResource('/catalog.json');
+function loadCatalog() {
+  catalogRequest ??= getResource('/catalog.json').then(async (response) => {
     if (!response.ok) throw new Error('Catalog unavailable');
     downloadApi = response.headers.get('X-Chorale-Download-API') === '1';
     catalog = await response.json();
-    $('abcEditor').value = typeof drafts.abc[drafts.last] === 'string' ? drafts.abc[drafts.last] : '';
-    state.studioOrigin = catalog.find((item) => item.id === drafts.last) ?? null;
-    window.addEventListener('popstate', openLocation);
-    await openLocation();
     getResource('/api/archive').then((archive) => archive.ok ? archive.json() : {}).then((data) => {
       state.archive = data.info ?? null;
     }).catch(() => {});
+  }).catch((error) => {
+    catalogRequest = null;
+    throw error;
+  });
+  return catalogRequest;
+}
+
+async function openLocation() {
+  const token = ++locationToken;
+  const url = new URL(location.href);
+  const { page, score, draft } = readRoute(url, standalone);
+  if (!standalone && page === 'studio' && url.searchParams.get('view') === 'abc') {
+    url.pathname = pagePaths.studio;
+    url.searchParams.delete('view');
+    history.replaceState(history.state, '', url);
+  }
+  clearTimeout(pendingDraft);
+  renderToken++;
+  resetScore();
+  setMode(page);
+  if (page === 'landing' || page === 'about') {
+    document.title = page === 'about' ? 'About · Chorale Online' : 'Chorale Online';
+    if (page === 'landing') showLandingScores();
+    return;
+  }
+  try {
+    await loadCatalog();
+    if (token !== locationToken) return;
+    if (page === 'studio') {
+      const saved = draft ? findDraft(draft) : score ? findDraft(`score-${score}`) : savedDrafts()[0];
+      const origin = catalog.find((item) => item.id === (saved?.score ?? score));
+      const editionDraft = !saved && origin ? { ...newDraft({ score: origin.id }), abc: await loadScore(origin.id) } : null;
+      if (token !== locationToken) return;
+      openStudio(saved ?? editionDraft ?? newDraft(), origin);
+      if (draft && !saved && !editionDraft) {
+        $('draftStorageStatus').textContent = 'This draft is available in the browser where it was saved.';
+        $('draftStorageStatus').hidden = false;
+      }
+    } else await selectScore(catalog.find((item) => item.id === score) ?? catalog[0]);
   } catch {
+    if (token !== locationToken) return;
     $('readerTrail').textContent = 'Catalog unavailable';
     notation.replaceChildren(h('p', '', 'Reload the page to try again.'));
   }
 }
+if (standalone) {
+  for (const link of document.querySelectorAll('a[data-page]')) link.href = siteUrl(link.dataset.page);
+}
+window.addEventListener('storage', () => {
+  if (state.mode === 'studio') updatePersonalLibrary();
+  if (state.mode === 'library') updateBookmark();
+});
+migrateTabDrafts();
 updateTransport();
-init();
+window.addEventListener('popstate', openLocation);
+openLocation();

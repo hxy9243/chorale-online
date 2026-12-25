@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./catalog": "./public/catalog.mjs",
     "./catalog.json": "./public/catalog.json",
-    "./musicxml": "./public/musicxml.mjs"
+    "./musicxml": "./public/musicxml.mjs",
+    "./routes": "./public/routes.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

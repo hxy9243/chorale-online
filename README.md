@@ -18,6 +18,12 @@ npm start
 
 Open [the local website](http://127.0.0.1:4178/). Set PORT to use a different local port. The preview binds to loopback.
 
+The landing page is at `/`, About is at `/about`, and Studio is at `/studio`. Score links use `/?score=…`. For static hosting, serve `chorale-online-ui/public/index.html` for `/about` and `/studio` in addition to `/`.
+
+## Landing page catalog
+
+The home page searches the reviewed scores through `GET /api/search?q=...` and loads up to eight shuffled scores through `GET /api/discovery`. Both endpoints use `chorale-online-ui/public/catalog.json` as their local data source. The thumbnails come from the same ABC files the reader opens in a new tab. The standalone preview and static hosting use the same catalog when served without the Node API.
+
 ## Add an archive
 
 The Postgres archive supports a local OpenMusic metadata CSV and the official PDMX metadata CSV. The Archive tab searches discovery metadata. The Playable tab serves edition-reviewed scores.
@@ -33,8 +39,8 @@ See [Backend catalog](spec/06-backend.md) for enrichment, search behavior, and d
 
 ## Browser workflow
 
-1. Open a reviewed edition, pick a study note, then play, scrub or view the notes on the piano.
-2. Use **Edit ABC** to start or resume a local copy of that score. **ABC Studio** also accepts pasted notation and local ABC files. Drafts are scoped to a browser tab. Save ABC to keep a copy outside the tab.
+1. Search or browse the home page. Open a reviewed edition in a new tab, pick a study note, then play, scrub or view the notes on the piano.
+2. Use **Bookmark score** to save an edition in **Studio**. Use **Edit ABC** to start or resume a draft of that score. Studio also accepts pasted notation and imported ABC files. Bookmarks and drafts are saved in the current browser. Download ABC to keep a separate copy.
 3. Use **Convert to MusicXML** or **Download**. In desktop Chorale, choose **Import score** in the Files panel and open the downloaded ABC or MusicXML.
 4. Use **Video** for a real-time 720p WebM of the score or piano waterfall. Start the export in a browser with canvas capture, Web Audio and WebM MediaRecorder support. Keep the recording tab in view. The preview limits recordings to ten minutes after applying the playback speed.
 

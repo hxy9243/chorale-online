@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { catalogResponse } from '../public/catalog.mjs';
 import { abc2xml } from '../public/vendor/abc-utils.mjs';
 import { scoreTimeline } from '../public/music.mjs';
 
@@ -15,6 +16,18 @@ const digests = new Map(read('scores/reviewed.sha256').trim().split('\n').map(li
   const [digest, file] = line.split(/\s+/);
   return [file, digest];
 }));
+
+test('landing search and discovery return links to reviewed editions', () => {
+  const api = (path) => catalogResponse(catalog, new URL(path, 'http://localhost')).results;
+  assert.deepEqual(api('/api/search?q=Pr%C3%A9lude+BWV+846').map(({ id }) => id), ['bach-bwv846']);
+  assert.deepEqual(api('/api/search?q=Mozart+violin'), []);
+  assert.deepEqual(api('/api/search?q='), []);
+  const shuffled = api('/api/discovery');
+  const reviewed = new Set(catalog.map(({ id }) => id));
+  assert.equal(shuffled.length, Math.min(8, catalog.length));
+  assert.equal(new Set(shuffled.map(({ id }) => id)).size, shuffled.length);
+  assert.ok(shuffled.every(({ id }) => reviewed.has(id)));
+});
 
 test('playable records match reviewed score files and convert to pitched MusicXML', () => {
   assert.equal(new Set(catalog.map(({ id }) => id)).size, catalog.length);

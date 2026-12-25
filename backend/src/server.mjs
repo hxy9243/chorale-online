@@ -3,12 +3,15 @@ import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalogResponse, isCatalogRequest } from 'chorale-online-ui/catalog';
+import { pageAtPath, pagePaths } from 'chorale-online-ui/routes';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
 import { postgresArchive } from './archive-postgres.mjs';
 import { scoreDownloads } from './score-downloads.mjs';
 
 const publicDir = dirname(fileURLToPath(import.meta.resolve('chorale-online-ui/catalog.json')));
+const catalog = JSON.parse(await readFile(resolve(publicDir, 'catalog.json'), 'utf8'));
 const scoreDir = resolve(publicDir, 'scores') + sep;
 const download = await scoreDownloads(publicDir, process.env);
 const pool = process.env.DATABASE_URL && new pg.Pool({
@@ -46,6 +49,7 @@ const server = createServer(async (req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (isCatalogRequest(url)) return json(res, catalogResponse(catalog, url));
     if (url.pathname === '/api/archive') {
       const page = Math.min(12_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
       const query = url.searchParams.get('q') ?? '';
@@ -57,7 +61,11 @@ const server = createServer(async (req, res) => {
     }
     const route = decodeURIComponent(url.pathname);
     if (route.startsWith('/api/download/')) return await download(req, res, route.slice('/api/download/'.length), true);
-    const file = resolve(publicDir, route === '/' ? 'index.html' : '.' + route);
+    const page = pageAtPath(route);
+    if (page && url.pathname !== pagePaths[page]) {
+      return res.writeHead(308, { Location: pagePaths[page] + url.search }).end();
+    }
+    const file = resolve(publicDir, page ? 'index.html' : '.' + route);
     if (file.startsWith(scoreDir)) return await download(req, res, file.slice(scoreDir.length), false);
     if (!file.startsWith(publicDir + sep) || !types[extname(file)]) return res.writeHead(404).end();
     const entry = await stat(file).catch(() => null);
