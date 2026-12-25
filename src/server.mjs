@@ -3,10 +3,19 @@ import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import pg from 'pg';
 import { openArchive } from './archive.mjs';
+import { postgresArchive } from './archive-postgres.mjs';
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
-const archive = openArchive(process.env.CHORALE_ARCHIVE ?? '.state/archive.sqlite');
+const pool = process.env.DATABASE_URL && new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  connectionTimeoutMillis: 3_000,
+  statement_timeout: 8_000,
+});
+if (pool) pool.on('error', (error) => console.error('Postgres connection error:', error.message));
+const database = pool ? postgresArchive(pool) : null;
+const archive = database ? null : openArchive(process.env.CHORALE_ARCHIVE ?? '.state/archive.sqlite');
 const types = {
   '.abc': 'text/plain; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -36,11 +45,11 @@ createServer(async (req, res) => {
     if (url.pathname === '/api/archive') {
       const page = Math.min(12_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
       const query = url.searchParams.get('q') ?? '';
-      return json(res, {
+      const data = database ? await database.find(query, page) : {
         info: archive?.info ?? null,
-        page,
         ...archive?.search(query, page),
-      });
+      };
+      return json(res, { page, ...data });
     }
     const route = decodeURIComponent(url.pathname);
     const file = resolve(publicDir, route === '/' ? 'index.html' : '.' + route);

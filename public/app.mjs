@@ -52,7 +52,7 @@ const scoreCache = new Map();
 const studioPlaceholder = { title: 'ABC Studio', composer: '', collection: 'Private workspace' };
 const state = {
   mode: 'library', source: 'curated', tab: 'annotations', view: 'sheet',
-  archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0,
+  archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
   entry: null, studioOrigin: null, sourceAbc: '', timeline: null, position: 0,
   currentEvent: -1, currentMeasure: -1, activeNotes: [],
   rate: 1, muted: false,
@@ -102,7 +102,7 @@ function toast(message) {
   toastTimer = setTimeout(() => { node.hidden = true; }, 3600);
 }
 function labelFor(work) {
-  return [work.composer, work.work ?? work.instruments].filter(Boolean).join(' · ');
+  return [work.composer, work.work ?? work.musical_key, work.instruments].filter(Boolean).join(' · ');
 }
 function fold(text) {
   return (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
@@ -121,6 +121,7 @@ function updateResults(message) {
   pressed('archiveTab', isArchive);
   $('resultLabel').textContent = isArchive ? 'Archive results' : 'Reviewed editions';
   $('archiveAttribution').hidden = !isArchive || state.archive?.source !== 'pdmx';
+  $('archiveKeyFallback').hidden = !isArchive || !state.keyFallback || !!message;
   const query = $('search').value.trim();
   const items = isArchive ? state.archiveList : filterCatalog(query);
   const count = isArchive ? (query ? state.matches : state.archive?.count) : items.length;
@@ -130,7 +131,7 @@ function updateResults(message) {
   root.replaceChildren();
   if (message || !items.length) {
     const empty = message || (isArchive && !query
-      ? (state.archive ? 'Search the archive by title, composer, or instrument.' : 'No local archive is connected.')
+      ? (state.archive ? 'Search by composer, title, opus, key, or instrument.' : 'No local archive is connected.')
       : 'No scores match your search.');
     root.append(h('li', 'result-empty', empty));
   } else {
@@ -172,7 +173,9 @@ async function archiveSearch() {
     if (!response.ok) throw new Error('Archive unavailable');
     const data = await response.json();
     if (token !== archiveToken || state.source !== 'archive') return;
-    Object.assign(state, { archive: data.info, archiveList: data.results ?? [], matches: data.matches ?? 0 });
+    Object.assign(state, {
+      archive: data.info, archiveList: data.results ?? [], matches: data.matches ?? 0, keyFallback: !!data.keyFallback,
+    });
     updateResults(!data.info ? 'No local archive is connected.' : undefined);
   } catch {
     if (token === archiveToken && state.source === 'archive') updateResults('The local archive is unavailable.');
@@ -184,6 +187,7 @@ function updateSearch() {
   state.page = 1;
   state.archiveList = [];
   state.matches = 0;
+  state.keyFallback = false;
   if (state.source === 'archive') pendingSearch = setTimeout(archiveSearch, 110);
   else updateResults();
 }
@@ -277,7 +281,8 @@ function showArchive(item) {
   root.replaceChildren(h('h2', '', 'Archive metadata'), h('p', '', 'This record is available for discovery. Check the original source and its edition before using the score.'));
   const details = h('dl');
   for (const [label, value] of [
-    ['Title', item.title], ['Composer', item.composer],
+    ['Title', item.title], ['Movement', item.movement_title], ['Composer', item.composer], ['Arranger', item.arranger],
+    ['Opus', item.opus], ['Number', item.work_number], ['Era', item.era], ['Time signatures', item.time_signatures],
     ['Instrumentation', item.instruments], ['Year', item.year], ['Key', item.musical_key],
     ['License conflict', { true: 'Reported', false: 'None reported', unknown: 'Unknown' }[item.license_conflict]],
   ]) {

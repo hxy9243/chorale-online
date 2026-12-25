@@ -58,10 +58,14 @@ export function indexMusic(record) {
     return bare ? bare[1] + (bare[2] ?? '') + ' major' : value;
   });
   const keys = keyFields.map((value) => musicalTerms(value).keys[0]);
-  const indexedKeys = keys.some(Boolean) ? keys.filter(Boolean) : title.keys;
-  const musicalKey = keyFields.map((value, index) => keys[index]?.label ?? value).join('; ')
-    || title.keys.map(({ label }) => label).join('; ');
-  const tokens = [...title.words, ...new Set(title.fixed), ...new Set(indexedKeys.flatMap(({ exact, relaxed }) => [exact, relaxed])),
-    ...words([record.composer, record.arranger, record.instruments, record.year, record.era, record.time_signatures].join(' '))];
+  const indexedKeys = title.keys.length ? title.keys : keys.filter(Boolean);
+  const musicalKey = title.keys.map(({ label }) => label).join('; ')
+    || keyFields.map((value, index) => keys[index]?.label ?? value).join('; ');
+  const composer = words(record.composer);
+  // Source titles often repeat their composer as a prefix.
+  const firstTitleWord = title.words.findIndex((word) => !composer.includes(word));
+  const titleWords = title.words.slice(firstTitleWord < 0 ? title.words.length : firstTitleWord);
+  const tokens = [...titleWords, ...new Set(title.fixed), ...new Set(indexedKeys.flatMap(({ exact, relaxed }) => [exact, relaxed])),
+    ...composer, ...words([record.arranger, record.instruments, record.year, record.era, record.time_signatures].join(' '))];
   return { ...record, musical_key: musicalKey, opus: title.opus, work_number: title.workNumber, search_text: tokens.join(' ') };
 }

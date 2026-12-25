@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import pg from 'pg';
+import { importArchive } from '../scripts/import-archive.mjs';
+import { archiveQuery, postgresArchive } from '../src/archive-postgres.mjs';
+
+test('music query normalizes catalog numbers, accidentals, accents, and compact opus notation', () => {
+  assert.deepEqual(archiveQuery('Frédéric Chopin E♭ maj op09no02'), archiveQuery('Frederic Chopin E-flat Major Opus 9 No. 2'));
+  assert.deepEqual(archiveQuery('Mozart KV 545').exact, ['k545']);
+  assert.deepEqual(archiveQuery('Bach BWV Anh. 114').exact, ['bwvanh114']);
+  assert.deepEqual(archiveQuery('(&*) OR').text, ['or']);
+});
+
+test('imports and ranks PostgreSQL catalog records with key fallback and atomic replacement', {
+  skip: !process.env.TEST_DATABASE_URL,
+}, async () => {
+  const connectionString = process.env.TEST_DATABASE_URL;
+  const client = new pg.Client({ connectionString });
+  const schema = 'chorale_test_' + randomBytes(6).toString('hex');
+  const pool = new pg.Pool({ connectionString, options: `-c search_path=${schema}` });
+  const path = await mkdtemp(join(tmpdir(), 'chorale-postgres-'));
+  try {
+    await client.connect();
+    await client.query(`CREATE SCHEMA ${schema}`);
+    await client.query(`SET search_path TO ${schema}`);
+    const scores = join(path, 'metadata.csv');
+    const enrichment = join(path, 'classical.csv');
+    const header = 'sheet_key,path,title,composer,keys,instruments\n';
+    await writeFile(enrichment, 'sheet_key,composer_canonical,era\nflat,Frédéric Chopin,Romantic\n');
+    await writeFile(scores, header + [
+      'flat,/local/file.mxl,Nocturne Op.9 No.2,Chopin,Eb,Piano',
+      'neighbor,/local/file2.mxl,Nocturne Op.9 No.20,Chopin,E,Piano',
+      'other,/local/file3.mxl,Nocturne Op.29 No.2,Chopin,E,Piano',
+      'repeat,local,Polonaise Polonaise,Chopin,,Piano',
+      'once,local,Polonaise Study,Chopin,,Piano',
+      ...Array.from({ length: 26 }, (_, index) => `bach${index},local,Prélude ${index},Bach,C,Piano`),
+    ].join('\n'));
+
+    const archive = postgresArchive(pool);
+    const options = { path: scores, source: 'openmusic', enrichmentPath: enrichment };
+    assert.deepEqual(await importArchive(client, options), { source: 'openmusic', count: 31 });
+    const fallback = await archive.find('chopin E maj op9no2', 1);
+    assert.equal(fallback.matches, 1);
+    assert.equal(fallback.keyFallback, true);
+    const [result] = fallback.results;
+    assert.equal(result.composer, 'Frédéric Chopin');
+    assert.equal(result.musical_key, 'E-flat major');
+    assert.equal(result.era, 'Romantic');
+    assert.equal(result.work_number, '2');
+    assert.ok(!('path' in result) && !('search_text' in result));
+    assert.equal((await archive.find('chop E♭ major opus9 no. 2', 1)).keyFallback, undefined);
+    assert.equal((await archive.find('chopin E major opus9 no20', 1)).results[0].musical_key, 'E major');
+    assert.equal((await archive.find('Polonaise', 1)).results[0].title, 'Polonaise Polonaise');
+    assert.equal((await archive.find('bach prelu', 1)).results.length, 25);
+    assert.equal((await archive.find('bach prelu', 2)).results.length, 1);
+    assert.equal((await archive.find('bach prelu', 3)).matches, 26);
+
+    await writeFile(scores, 'invalid_column\nAnything\n');
+    await assert.rejects(importArchive(client, options), /CSV must contain/);
+    assert.equal((await archive.find('chopin op9no2', 1)).results[0].id, result.id);
+  } finally {
+    await pool.end();
+    await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => {});
+    await client.end();
+    await rm(path, { recursive: true, force: true });
+  }
+});

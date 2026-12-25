@@ -20,7 +20,7 @@ const missingValues = new Set(['', 'nan', 'none', 'null', 'n/a', 'na']);
 function field(row, ...names) {
   for (const name of names) {
     const value = row?.[name]?.replaceAll('\0', '').trim();
-    if (value && !missingValues.has(value.toLowerCase())) return value.slice(0, 350);
+    if (value && !missingValues.has(value.toLowerCase())) return value.replace(/\s+/g, ' ').slice(0, 350);
   }
   return '';
 }
