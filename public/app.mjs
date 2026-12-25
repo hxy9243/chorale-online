@@ -1,5 +1,5 @@
 import { Player, lastIndexAt, scoreTimeline, timeLabel } from './music.mjs';
-import { abc2xml } from './vendor/abc-utils.mjs';
+import { exportMusicXml } from './musicxml.mjs';
 import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
@@ -48,6 +48,7 @@ function setIcon(node, key) {
 document.querySelectorAll('[data-icon]').forEach((node) => setIcon(node, node.dataset.icon));
 
 let catalog = [];
+let downloadApi = false;
 const scoreCache = new Map();
 const studioPlaceholder = { title: 'ABC Studio', composer: '', collection: 'Private workspace' };
 const state = {
@@ -321,7 +322,7 @@ async function selectScore(work, updateUrl = false) {
     let abc = scoreCache.get(work.id);
     if (!abc) {
       const response = await getResource('/scores/' + encodeURIComponent(work.id) + '.abc');
-      if (!response.ok) throw new Error('The score could not be loaded.');
+      if (!response.ok) throw scoreRequestError(response, 'The score could not be loaded.');
       abc = await response.text();
       scoreCache.set(work.id, abc);
     }
@@ -550,8 +551,7 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
-function saveFile(body, type, extension) {
-  const title = currentWork()?.title || 'score';
+function saveFile(body, type, extension, title = currentWork()?.title || 'score') {
   const filename = title.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'score';
   const blob = body instanceof Blob ? body : new Blob([body], { type });
   const url = URL.createObjectURL(blob);
@@ -568,36 +568,28 @@ function flushDraft() {
   clearTimeout(pendingDraft);
   drawDraft();
 }
-function musicXml() {
-  const { xml } = abc2xml(state.sourceAbc, { fallbackTitle: currentWork()?.title ?? 'Score' });
-  const parsed = new DOMParser().parseFromString(xml, 'application/xml');
-  if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'score-partwise'
-    || !parsed.querySelector('note pitch')) {
-    throw new Error('This ABC draft could not be converted to a MusicXML score.');
-  }
-  const provenance = state.mode === 'studio' ? state.studioOrigin : state.entry;
-  if (provenance) {
-    const root = parsed.documentElement;
-    let identification = root.querySelector('identification');
-    if (!identification) {
-      identification = parsed.createElement('identification');
-      root.insertBefore(identification, root.querySelector('defaults,credit,part-list'));
-    }
-    const source = parsed.createElement('source');
-    source.textContent = provenance.edition + ' | ' + provenance.source;
-    const existingSource = identification.querySelector('source');
-    if (existingSource) existingSource.replaceWith(source);
-    else identification.insertBefore(source, identification.querySelector('relation,miscellaneous'));
-  }
-  return new XMLSerializer().serializeToString(parsed);
+function scoreRequestError(response, fallback) {
+  if (response.status !== 429) return new Error(fallback);
+  const seconds = Number(response.headers.get('Retry-After'));
+  return new Error(seconds > 0 ? `Score request limit reached. Try again in ${seconds} seconds.` : 'Score request limit reached. Try again shortly.');
 }
-function download(format, status) {
+async function download(format, status) {
   flushDraft();
   status.classList.remove('error');
   try {
     if (!state.timeline) throw new Error('Open a playable score or complete the ABC draft first.');
-    if (format === 'abc') saveFile(state.sourceAbc, 'text/plain;charset=utf-8', 'abc');
-    else saveFile(musicXml(), 'application/vnd.recordare.musicxml+xml', 'musicxml');
+    const work = currentWork();
+    const extension = format === 'abc' ? 'abc' : 'musicxml';
+    if (downloadApi && state.mode === 'library') {
+      const response = await getResource(`/api/download/${encodeURIComponent(work.id)}.${extension}`);
+      if (!response.ok) throw scoreRequestError(response, 'The score could not be downloaded.');
+      saveFile(await response.blob(), null, extension, work.title);
+    } else if (format === 'abc') {
+      saveFile(state.sourceAbc, 'text/plain;charset=utf-8', extension);
+    } else {
+      const provenance = state.mode === 'studio' ? state.studioOrigin : state.entry;
+      saveFile(exportMusicXml(state.sourceAbc, work?.title, provenance), 'application/vnd.recordare.musicxml+xml', extension);
+    }
     status.textContent = format === 'abc' ? 'ABC file downloaded.' : 'MusicXML file downloaded.';
   } catch (error) {
     status.textContent = error.message;
@@ -772,6 +764,7 @@ async function init() {
   try {
     const response = await getResource('/catalog.json');
     if (!response.ok) throw new Error('Catalog unavailable');
+    downloadApi = response.headers.get('X-Chorale-Download-API') === '1';
     catalog = await response.json();
     $('abcEditor').value = typeof drafts.abc[drafts.last] === 'string' ? drafts.abc[drafts.last] : '';
     state.studioOrigin = catalog.find((item) => item.id === drafts.last) ?? null;

@@ -15,3 +15,9 @@ Start the server with `npm start`. It reads `DATABASE_URL` from the shell or a l
 The example query asks for E major. If an opus query has no exact key match, the server tries the same note name and mode with other accidentals. The UI identifies this fallback and shows the actual key for each result. Chopin’s Op. 9 No. 2 appears as E-flat major.
 
 Run `TEST_DATABASE_URL="$DATABASE_URL" npm test` to include the Postgres integration test. It creates and removes an isolated schema.
+
+## Score downloads
+
+The Node server sends reviewed scores through `GET /api/download/<id>.abc` and `GET /api/download/<id>.musicxml`. MusicXML exports carry the reviewed edition citation. Reader loads from `/scores/<id>.abc` count against the same per-IP quota. Defaults are `DOWNLOAD_RATE_LIMIT=30` and `DOWNLOAD_RATE_WINDOW_SECONDS=60`. The server returns HTTP `429` with `Retry-After` in seconds when the quota runs out.
+
+The limiter uses the socket IP and keeps its counters in the Node process. The server binds to loopback. ABC Studio draft exports and the standalone reader generate their files in the browser.

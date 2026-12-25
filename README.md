@@ -4,26 +4,27 @@ A Recital-style score library, reader, and ABC workspace for Chorale. The starte
 
 ## Run locally
 
-Use Node.js 22.13 or newer. Runtime assets are checked in, so server startup needs no package installation.
+Use Node.js 22.13 or newer.
 
 ```sh
-node src/server.mjs
+npm ci
+npm start
 ```
 
 Open [the local website](http://127.0.0.1:4178/). Set PORT to use a different local port. The preview binds to loopback.
 
 ## Add an archive
 
-The website supports a local OpenMusic metadata CSV and the official PDMX metadata CSV. In either case, the index contains discovery fields. Playable scores come from a separate edition-reviewed catalog.
+The Postgres archive supports a local OpenMusic metadata CSV and the official PDMX metadata CSV. The Archive tab searches discovery metadata. The Playable tab serves edition-reviewed scores.
 
 ```sh
-python3 scripts/index-archive.py /path/to/openmusic/data/metadata.csv --source openmusic
-# Or index a CSV from the official PDMX release
-python3 scripts/index-archive.py /path/to/PDMX.csv --source pdmx
-node src/server.mjs
+docker compose up -d --wait
+export DATABASE_URL=postgresql://chorale:chorale@127.0.0.1:55432/chorale_online
+npm run import:archive -- /path/to/openmusic/data/metadata.csv
+npm start
 ```
 
-Restart the process after rebuilding the index. Data stays in the ignored .state directory. CHORALE_ARCHIVE can point to a different SQLite index. The archive search normalizes accents, matches word prefixes and paginates. Composer or instrument search depends on source metadata availability. The deployed static reader can serve the checked-in public directory without this private database.
+See [Backend catalog](spec/06-backend.md) for enrichment, search behavior, and download limit settings. Existing SQLite indexes remain available for local inspection through `CHORALE_ARCHIVE` when `DATABASE_URL` is unset. A static host can serve the checked-in public directory for the reviewed collection.
 
 ## Browser workflow
 

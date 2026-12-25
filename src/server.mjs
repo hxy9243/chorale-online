@@ -6,8 +6,11 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
 import { postgresArchive } from './archive-postgres.mjs';
+import { scoreDownloads } from './score-downloads.mjs';
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+const scoreDir = resolve(publicDir, 'scores') + sep;
+const download = await scoreDownloads(publicDir, process.env);
 const pool = process.env.DATABASE_URL && new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   connectionTimeoutMillis: 3_000,
@@ -17,7 +20,6 @@ if (pool) pool.on('error', (error) => console.error('Postgres connection error:'
 const database = pool ? postgresArchive(pool) : null;
 const archive = database ? null : openArchive(process.env.CHORALE_ARCHIVE ?? '.state/archive.sqlite');
 const types = {
-  '.abc': 'text/plain; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -28,15 +30,16 @@ const types = {
 };
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4178);
-const allowedHosts = new Set([host + ':' + port, 'localhost:' + port, host, 'localhost']);
 const json = (res, data) => res.writeHead(200, { 'Content-Type': types['.json'] }).end(JSON.stringify(data));
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  if (!allowedHosts.has(req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') {
+  const localPort = req.socket.localPort;
+  const allowedHosts = [host + ':' + localPort, 'localhost:' + localPort, host, 'localhost'];
+  if (!allowedHosts.includes(req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') {
     return res.writeHead(403).end('Local access only');
   }
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
@@ -52,10 +55,13 @@ createServer(async (req, res) => {
       return json(res, { page, ...data });
     }
     const route = decodeURIComponent(url.pathname);
+    if (route.startsWith('/api/download/')) return await download(req, res, route.slice('/api/download/'.length), true);
     const file = resolve(publicDir, route === '/' ? 'index.html' : '.' + route);
+    if (file.startsWith(scoreDir)) return await download(req, res, file.slice(scoreDir.length), false);
     if (!file.startsWith(publicDir + sep) || !types[extname(file)]) return res.writeHead(404).end();
     const entry = await stat(file).catch(() => null);
     if (!entry?.isFile()) return res.writeHead(404).end();
+    if (file === resolve(publicDir, 'catalog.json')) res.setHeader('X-Chorale-Download-API', '1');
     res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': entry.size });
     if (req.method === 'HEAD') return res.end();
     if (extname(file) === '.html') return res.end(await readFile(file));
@@ -65,4 +71,5 @@ createServer(async (req, res) => {
     res.end();
     if (!(error instanceof URIError)) console.error(error);
   }
-}).listen(port, host, () => console.log('Chorale Online · http://' + host + ':' + port));
+});
+server.listen(port, host, () => console.log('Chorale Online · http://' + host + ':' + server.address().port));
