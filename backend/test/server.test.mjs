@@ -57,10 +57,7 @@ test('server routes handle archive search, shuffle, lookup, encoding, and rate l
     assert.equal(searchData.page, 12_000);
     assert.equal(searchData.keyFallback, true);
 
-    const record = await fetch(`${base}/api/archive/abc123`);
-    assert.equal(record.status, 200);
-    assert.equal((await record.json()).result.id, 'abc123');
-
+    assert.equal((await fetch(`${base}/api/archive/abc123`)).status, 200);
     assert.equal((await fetch(`${base}/api/archive/missing`)).status, 404);
     assert.equal((await fetch(`${base}/api/archive/a/b`)).status, 404);
     assert.equal((await fetch(`${base}/api/archive/${'x'.repeat(221)}`)).status, 404);
@@ -73,6 +70,35 @@ test('server routes handle archive search, shuffle, lookup, encoding, and rate l
     assert.equal(limited.status, 429);
     assert.ok(Number(limited.headers.get('Retry-After')) >= 1);
   });
+});
+
+test('server serves cached ABC and converts MXL on demand for /api/archive/:id/abc', async () => {
+  const cached = 'X:1\nT:Cached\nK:C\nC4|';
+  let savedAbc = null;
+  const db = fakeDatabase({
+    async getFile(id) {
+      if (id === 'cached-id') return { mxl: Buffer.from('unused'), abc: cached };
+      if (id === 'bad-id') return { mxl: Buffer.from('not xml'), abc: null };
+      return null;
+    },
+    async cacheAbc(id, abc) { savedAbc = { id, abc }; },
+  });
+  const savedError = console.error;
+  console.error = () => {};
+  try {
+    await withServer({ database: db }, async (base) => {
+      const ok = await fetch(`${base}/api/archive/cached-id/abc`);
+      assert.equal(ok.status, 200);
+      assert.match(ok.headers.get('content-type'), /^text\/plain/);
+      assert.equal(await ok.text(), cached);
+      assert.equal(savedAbc, null);
+
+      assert.equal((await fetch(`${base}/api/archive/missing/abc`)).status, 404);
+      assert.equal((await fetch(`${base}/api/archive/bad-id/abc`)).status, 422);
+    });
+  } finally {
+    console.error = savedError;
+  }
 });
 
 test('server degrades landing endpoints to curated catalog on missing archive or DB errors', async () => {

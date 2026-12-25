@@ -2,7 +2,7 @@
 
 Reviewed items identify the historical score or edition, show the excerpt scope and cite a source. Each bundled score file is checked against a pinned SHA-256 digest. Annotations are independent text sidecars tied to a measure range.
 
-The optional private archive is a metadata-only PostgreSQL index. Import the existing OpenMusic CSV or official PDMX CSV. The index retains title, creator, instrumentation, key, catalog numbers and other discovery fields with an opaque ID. Reviewed files are eligible for reader access and downloads. The loopback-only server keeps archive sheet bytes, paths and URLs private.
+The optional private archive is stored in a local PostgreSQL database. Import the existing OpenMusic CSV or official PDMX CSV for discovery metadata (`archive_score`), and optionally import local compressed MusicXML (`.mxl`) bytes into `archive_score_file` so the loopback-only Studio server can convert and lazily cache ABC notation for playback and editing. Source file paths and URLs remain outside the database and are never exposed by the API.
 
 ## Sources
 

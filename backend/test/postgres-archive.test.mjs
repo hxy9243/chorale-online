@@ -88,7 +88,7 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     assert.equal(new Set(legacySample.results.map(({ id }) => id)).size, 8);
 
     // Verify missing-table (42P01) handling across find, random, and get.
-    await client.query('DROP TABLE archive_info, archive_term, archive_score');
+    await client.query('DROP TABLE archive_score_file, archive_info, archive_term, archive_score');
     assert.deepEqual(await archive.find('chopin', 1), { info: null, results: [], matches: 0 });
     assert.deepEqual(await archive.random(8), { info: null, results: [] });
     assert.deepEqual(await archive.get('any'), { info: null, result: null });

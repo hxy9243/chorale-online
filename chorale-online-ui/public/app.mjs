@@ -87,7 +87,9 @@ const showLandingScores = initLanding(
 );
 
 function draftRoute(draft) {
-  return draft.score ? { score: draft.score } : { draft: draft.id };
+  if (draft.score) return { score: draft.score };
+  if (draft.archive) return { archive: draft.archive };
+  return { draft: draft.id };
 }
 
 function storeDraft(replaceUrl = true) {
@@ -151,7 +153,7 @@ function updatePersonalLibrary() {
   $('bookmarkedScores').replaceChildren(...scores);
   const archives = savedArchiveRecords().map((record) => libraryLink(
     record.title, labelFor(record) || 'Catalog record', siteUrl('studio', { archive: record.id }), 'library',
-    state.mode === 'studio' && state.archiveDetail?.id === record.id,
+    state.mode === 'studio' && (state.archiveDetail?.id === record.id || state.studioDraft?.archive === record.id),
   ));
   $('savedArchivesSection').hidden = !archives.length;
   $('savedArchives').replaceChildren(...archives);
@@ -499,8 +501,8 @@ function drawScore(raw) {
     notation.replaceChildren(h('p', '', 'Paste or open an ABC score to see its notation here.'));
     return false;
   }
-  if (raw.length > 80_000 || headers.length !== 1 || !/^K:/m.test(raw)) {
-    notation.replaceChildren(h('p', '', 'Use one ABC tune with X: and K: headers (up to 80,000 characters).'));
+  if (raw.length > 250_000 || headers.length !== 1 || !/^K:/m.test(raw)) {
+    notation.replaceChildren(h('p', '', 'Use one ABC tune with X: and K: headers (up to 250,000 characters).'));
     return false;
   }
   // Preserve original headers for file export while excluding study notes from engraving.
@@ -953,12 +955,47 @@ async function openLocation() {
         }
         if (record) {
           saveArchiveRecord(record);
+          const existing = findDraft(`archive-${record.id}`);
+          if (existing) {
+            openStudio(existing, null);
+            return;
+          }
+          let abc = null;
+          let convertFailed = false;
+          try {
+            const abcResponse = await getResource('/api/archive/' + encodeURIComponent(record.id) + '/abc');
+            if (token !== locationToken) return;
+            if (abcResponse.ok) {
+              abc = await abcResponse.text();
+              if (token !== locationToken) return;
+            } else if (abcResponse.status === 422) {
+              convertFailed = true;
+            }
+          } catch {
+            if (token !== locationToken) return;
+          }
+          if (abc) {
+            const archiveDraft = {
+              id: `archive-${record.id}`,
+              score: null,
+              archive: record.id,
+              name: record.title,
+              abc,
+              updated: Date.now(),
+            };
+            saveDraft(archiveDraft);
+            openStudio(archiveDraft, null);
+            return;
+          }
           openStudioArchive(record);
+          if (convertFailed) toast('This archive score could not be converted to ABC notation.');
           return;
         }
         const local = findArchiveRecord(archive);
         if (local) {
-          openStudioArchive(local);
+          const existing = findDraft(`archive-${local.id}`);
+          if (existing) openStudio(existing, null);
+          else openStudioArchive(local);
           return;
         }
         openStudio(newDraft());

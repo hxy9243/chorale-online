@@ -6,14 +6,19 @@
   "scripts": {
     "start": "node --env-file-if-exists=../.env src/server.mjs",
     "import:archive": "node --env-file-if-exists=../.env scripts/import-archive.mjs",
+    "import:files": "node --env-file-if-exists=../.env scripts/import-archive-files.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@educandu/abc-tools": "^3.0.3",
     "@xmldom/xmldom": "^0.9.12",
     "chorale-online-ui": "0.1.0",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",
+    "jszip": "^3.10.2",
+    "linkedom": "^0.18.15",
     "pg": "^8.23.1",
-    "pg-copy-streams": "^7.0.0"
+    "pg-copy-streams": "^7.0.0",
+    "saxes": "^6.0.0"
   }
 }

@@ -8,6 +8,7 @@ import { pageAtPath, pagePaths } from 'chorale-online-ui/routes';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
 import { postgresArchive } from './archive-postgres.mjs';
+import { musicXmlToAbc } from './score-converter.mjs';
 import { downloadLimiter, scoreDownloads } from './score-downloads.mjs';
 
 const types = {
@@ -103,7 +104,30 @@ export async function createAppServer({
       }
       if (route.startsWith('/api/archive/')) {
         if (!checkArchiveRate(req, res)) return;
-        const id = route.slice('/api/archive/'.length);
+        const rest = route.slice('/api/archive/'.length);
+        if (rest.endsWith('/abc')) {
+          const id = rest.slice(0, -'/abc'.length);
+          if (!id || id.includes('/') || id.length > 220) return res.writeHead(404).end();
+          if (!database?.getFile) return res.writeHead(404).end();
+          const file = await database.getFile(id);
+          if (!file) return res.writeHead(404).end();
+          let abc = file.abc;
+          if (!abc) {
+            const record = await database.get(id);
+            try {
+              abc = await musicXmlToAbc(file.mxl, record.result ?? {});
+            } catch (error) {
+              console.error('MusicXML conversion failed for', id, error.message);
+              return res.writeHead(422, { 'Content-Type': 'text/plain; charset=utf-8' })
+                .end('Score file could not be converted to ABC.');
+            }
+            await database.cacheAbc?.(id, abc).catch(() => {});
+          }
+          const body = Buffer.from(abc, 'utf8');
+          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': body.length });
+          return res.end(req.method === 'HEAD' ? undefined : body);
+        }
+        const id = rest;
         if (!id || id.includes('/') || id.length > 220) return res.writeHead(404).end();
         const data = database ? await database.get(id)
           : archive?.info ? { info: archive.info, result: archive.get(id) }

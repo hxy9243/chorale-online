@@ -32,3 +32,9 @@ CREATE TABLE IF NOT EXISTS archive_term (
     term text PRIMARY KEY,
     document_count integer NOT NULL CHECK (document_count > 0)
 );
+
+CREATE TABLE IF NOT EXISTS archive_score_file (
+    id text PRIMARY KEY REFERENCES archive_score(id) ON DELETE CASCADE,
+    mxl bytea NOT NULL,
+    abc text
+);

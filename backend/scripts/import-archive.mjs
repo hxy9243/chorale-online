@@ -91,7 +91,7 @@ export async function importArchive(client, { path, source, enrichmentPath }) {
     await client.query(schema);
     await client.query('ALTER TABLE archive_score ADD COLUMN IF NOT EXISTS row_num integer');
     await client.query('CREATE UNIQUE INDEX IF NOT EXISTS archive_score_row_num_idx ON archive_score (row_num) WHERE row_num IS NOT NULL');
-    await client.query('TRUNCATE archive_score, archive_term, archive_info');
+    await client.query('TRUNCATE archive_score_file, archive_score, archive_term, archive_info');
     const copy = client.query(copyFrom(`COPY archive_score (${columns.join(', ')}) FROM STDIN WITH (FORMAT csv)`));
     await pipeline(metadata(path, source, enrichment), stringify({ columns, quoted_empty: true }), copy);
     const { rows: [info] } = await client.query(`

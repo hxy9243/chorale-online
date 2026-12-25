@@ -75,7 +75,9 @@ export async function getResource(path) {
   if (route === '/catalog.json') return Response.json(data.catalog);
   if (route === '/api/archive') return Response.json(previewArchive(data.archive, url.searchParams));
   if (route.startsWith('/api/archive/')) {
-    const id = route.slice('/api/archive/'.length);
+    const rest = route.slice('/api/archive/'.length);
+    if (rest.endsWith('/abc')) return new Response('Not found', { status: 404 });
+    const id = rest;
     if (!id || id.includes('/') || id.length > 220 || !hasArchive) return new Response('Not found', { status: 404 });
     const row = data.archive.records.find((entry) => entry[0] === id);
     return row ? Response.json({ info: data.archive.info, result: archiveRecord(row) })

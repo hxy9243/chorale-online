@@ -169,5 +169,29 @@ export function postgresArchive(pool) {
         return { result: result ?? null };
       });
     },
+    async getFile(id) {
+      if (!id) return null;
+      try {
+        const { rows: [row] } = await pool.query(
+          'SELECT mxl, abc FROM archive_score_file WHERE id = $1',
+          [id],
+        );
+        return row ?? null;
+      } catch (error) {
+        if (error.code === '42P01') return null;
+        throw error;
+      }
+    },
+    async cacheAbc(id, abc) {
+      if (!id || !abc) return;
+      try {
+        await pool.query(
+          'UPDATE archive_score_file SET abc = $2 WHERE id = $1 AND abc IS NULL',
+          [id, abc],
+        );
+      } catch (error) {
+        if (error.code !== '42P01') throw error;
+      }
+    },
   };
 }
