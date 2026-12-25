@@ -3,9 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "vendor:score": "node scripts/vendor-score.mjs",
+    "build:preview": "esbuild public/app.mjs --bundle --format=iife --minify --legal-comments=none --outfile=.state/app.bundle.js && node scripts/build-preview.mjs .state/Chorale-Online.html .state/app.bundle.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^30.1.2"
   }
 }

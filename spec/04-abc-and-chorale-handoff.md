@@ -1,6 +1,6 @@
 # 04 · ABC editing and Chorale handoff
 
-The catalog stays read-only. ABC Studio keeps a draft in the current browser tab and provides a live score preview. Opening or pasting ABC changes the draft. Converting runs the same abc-utils converter family used by Chorale, then validates the XML. ABC is the editing input. Uncompressed MusicXML is the interchange output.
+The catalog stays read-only. ABC Studio keeps a draft in the current browser tab and provides a live score preview. Pasting ABC or opening a local ABC, MusicXML, or MXL file changes the draft. The shared Chorale package handles both conversion directions. ABC is the canonical draft. Uncompressed MusicXML is the interchange output, with edition provenance on exports derived from the catalog.
 
 | Path | Status |
 | --- | --- |

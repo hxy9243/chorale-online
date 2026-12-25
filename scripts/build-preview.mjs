@@ -23,7 +23,7 @@ const css = input('styles.css').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, fon
 const main = readFileSync(bundle, 'utf8');
 const notices = [
   'abcjs-LICENSE.md',
-  'abc-utils-LICENSE',
+  'chorale-score-LICENSE.txt',
 ].map((file) => input('vendor/' + file)).concat(
   ['dm-sans', 'dm-mono', 'instrument-serif'].map((font) => input('assets/' + font + '-LICENSE.txt')),
 ).join('\n\n').replaceAll('-->', '--&gt;');

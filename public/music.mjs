@@ -1,3 +1,5 @@
+export { scoreTimeline } from './vendor/chorale-score.mjs';
+
 export function lastIndexAt(items, time, timestamp) {
   let low = 0;
   let high = items.length;
@@ -7,28 +9,6 @@ export function lastIndexAt(items, time, timestamp) {
     else high = mid;
   }
   return low - 1;
-}
-
-export function scoreTimeline(tune) {
-  const sequence = tune.setUpAudio();
-  const scale = tune.millisecondsPerMeasure(sequence.tempo) / 1000 / tune.getBarLength();
-  const notes = sequence.tracks.flatMap((track, voice) => track
-    .filter((event) => event.cmd === 'note' && event.pitch >= 0 && event.pitch <= 127 && event.duration > 0)
-    .map((event) => ({
-      onsetSeconds: event.start * scale,
-      durationSeconds: event.duration * scale,
-      midiPitch: event.pitch,
-      volume: event.volume,
-      voice,
-    })))
-    .sort((a, b) => a.onsetSeconds - b.onsetSeconds);
-  const events = tune.setTiming()
-    .filter((event) => event.type === 'event')
-    .map((event) => ({ ...event, time: event.milliseconds / 1000 }));
-  const measures = events.filter((event, index) => event.measureStart || index === 0);
-  const duration = Math.max(tune.totalTime || 0, sequence.totalDuration * scale || 0,
-    notes.reduce((end, note) => Math.max(end, note.onsetSeconds + note.durationSeconds), 0));
-  return { notes, events, measures, duration };
 }
 
 export function timeLabel(seconds) {

@@ -1,6 +1,8 @@
 import { Player, lastIndexAt, scoreTimeline, timeLabel } from './music.mjs';
-import { abc2xml } from './vendor/abc-utils.mjs';
-import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
+import {
+  exportToMusicXml, extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
+  parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
+} from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
 
@@ -368,7 +370,7 @@ function drawScore(raw) {
   }
   // Preserve original headers for file export while excluding study notes from engraving.
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
-  const [tune] = window.ABCJS.renderAbc(notation, display, {
+  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(display), {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     staffwidth: 690, foregroundColor: '#26231d',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
@@ -378,7 +380,9 @@ function drawScore(raw) {
       if (timing) seekTo(timing.time);
     },
   });
+  const [tune] = tunes;
   if (!tune) return false;
+  hideSyntheticTupletRests(display, tunes);
   const timeline = scoreTimeline(tune);
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
@@ -564,7 +568,7 @@ function flushDraft() {
   drawDraft();
 }
 function musicXml() {
-  const { xml } = abc2xml(state.sourceAbc, { fallbackTitle: currentWork()?.title ?? 'Score' });
+  const xml = exportToMusicXml({ abcSource: state.sourceAbc, fallbackTitle: currentWork()?.title });
   const parsed = new DOMParser().parseFromString(xml, 'application/xml');
   if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'score-partwise'
     || !parsed.querySelector('note pitch')) {
@@ -591,6 +595,25 @@ function download(format, status) {
   status.classList.remove('error');
   try {
     if (!state.timeline) throw new Error('Open a playable score or complete the ABC draft first.');
+    if (format === 'pdf') {
+      const work = currentWork();
+      const annotations = state.mode === 'library' ? (work?.annotations ?? []).map((note, index) => ({
+        id: String(index),
+        kind: 'explanation',
+        span: { startMeasure: note.from, endMeasure: note.to },
+        label: note.label,
+        body: note.text,
+      })) : [];
+      const html = generateScorePdfHtml({
+        abcSource: state.sourceAbc,
+        fallbackTitle: work?.title,
+        composer: work?.composer,
+        annotations,
+      });
+      if (!printScoreHtml(html)) throw new Error('Could not open the print dialog.');
+      status.textContent = 'Choose Save as PDF in the print dialog.';
+      return;
+    }
     if (format === 'abc') saveFile(state.sourceAbc, 'text/plain;charset=utf-8', 'abc');
     else saveFile(musicXml(), 'application/vnd.recordare.musicxml+xml', 'musicxml');
     status.textContent = format === 'abc' ? 'ABC file downloaded.' : 'MusicXML file downloaded.';
@@ -704,22 +727,29 @@ $('abcFile').addEventListener('change', async () => {
   const file = $('abcFile').files[0];
   $('abcFile').value = '';
   if (!file) return;
-  if (file.size > 320_000) { toast('Choose a smaller ABC file.'); return; }
+  if (file.size > 320_000) { toast('Choose a score file under 320 KB.'); return; }
+  const isMusicXml = /\.(musicxml|xml|mxl)$/i.test(file.name);
   try {
-    const abc = await file.text();
+    const { abc, warnings } = isMusicXml
+      ? parseMusicXmlForImport(await extractMusicXml(file))
+      : { abc: await file.text(), warnings: [] };
     if (state.mode !== 'studio') return;
     $('abcEditor').value = abc.trimStart();
     state.studioOrigin = null;
     drawDraft();
     storeDraft();
     writeLocation(null, 'studio');
-  } catch { toast('The ABC file could not be read.'); }
+    if (warnings.length) toast(warnings.join(' '));
+  } catch (error) {
+    toast(isMusicXml ? error.message : 'The ABC file could not be read.');
+  }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
 $('headerImport').addEventListener('click', showImport);
 $('scoreDownload').addEventListener('click', showImport);
 $('downloadXml').addEventListener('click', () => download('xml', $('downloadStatus')));
 $('downloadAbc').addEventListener('click', () => download('abc', $('downloadStatus')));
+$('printPdf').addEventListener('click', () => download('pdf', $('downloadStatus')));
 $('scoreVideo').addEventListener('click', showVideo);
 $('exportVideo').addEventListener('click', startVideo);
 $('cancelVideo').addEventListener('click', () => recording?.abort());

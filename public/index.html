@@ -92,8 +92,8 @@
           <p>Edit here and preview the score as you type.</p>
         </div>
         <div class="editor-toolbar">
-          <button id="openAbc" class="button subtle" data-icon="folder">Open ABC</button>
-          <input type="file" id="abcFile" accept=".abc,.txt,text/plain" hidden>
+          <button id="openAbc" class="button subtle" data-icon="folder">Open score</button>
+          <input type="file" id="abcFile" accept=".abc,.txt,.musicxml,.xml,.mxl,text/plain,application/xml,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
         </div>
         <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
         <p id="editorStatus" class="editor-status" role="status"></p>
@@ -120,6 +120,7 @@
     <div class="download-options">
       <button id="downloadXml" class="button primary" data-icon="download">MusicXML</button>
       <button id="downloadAbc" class="button" data-icon="download">ABC notation</button>
+      <button id="printPdf" class="button subtle">Print / PDF</button>
     </div>
     <p id="downloadStatus" class="dialog-status" role="status"></p>
     <a class="external-link" href="https://github.com/hxy9243/chorale/blob/main/INSTALL.md" target="_blank" rel="noreferrer">Chorale install guide ↗</a>

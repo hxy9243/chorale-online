@@ -3,8 +3,13 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { abc2xml } from '../public/vendor/abc-utils.mjs';
+import { JSDOM } from 'jsdom';
+import { exportToMusicXml, parseMusicXmlForImport } from '../public/vendor/chorale-score.mjs';
 import { scoreTimeline } from '../public/music.mjs';
+
+const { window } = new JSDOM('');
+globalThis.window = window;
+test.after(() => { delete globalThis.window; window.close(); });
 
 const read = (path) => readFileSync(new URL('../public/' + path, import.meta.url), 'utf8');
 const sandbox = { console };
@@ -31,9 +36,11 @@ test('playable records match reviewed score files and convert to pitched MusicXM
     const timeline = scoreTimeline(tune);
     assert.ok(timeline.notes.length > 0, item.id);
     assert.ok(timeline.duration > 0, item.id);
-    const { xml } = abc2xml(abc);
+    const xml = exportToMusicXml({ abcSource: abc });
     assert.match(xml, /<score-partwise\b/);
     assert.match(xml, /<pitch>/);
+    const imported = parseMusicXmlForImport(xml);
+    assert.ok(abcjs.parseOnly(imported.abc).length > 0, item.id);
     const [maxMeasure] = item.scope.match(/\d+$/) ?? [8];
     for (const note of item.annotations) {
       assert.ok(note.from >= 1 && note.from <= note.to && note.to <= Number(maxMeasure), item.id);

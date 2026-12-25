@@ -1,5 +1,5 @@
-import { Player, lastIndexAt } from './music.mjs';
-import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
+import { Player } from './music.mjs';
+import { scanScoreSystems, ScoreVideoRenderer, ScoreVideoTimeline } from './vendor/chorale-score.mjs';
 
 const mimeCandidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 export function recordingType() {
@@ -28,25 +28,80 @@ async function imageFromScore(svg, signal) {
   }
 }
 
+async function prepareSheet(notation, timeline, signal) {
+  const svgs = [...notation.querySelectorAll(':scope svg')];
+  if (!svgs.length) throw new Error('Draw a score before recording it.');
+  const indexes = new Map(svgs.map((svg, index) => [svg, index]));
+  const systems = await Promise.all(svgs.map(async (svg, systemIndex) => {
+    const image = await imageFromScore(svg, signal);
+    const system = scanScoreSystems(svg)[0];
+    const box = svg.viewBox.baseVal;
+    return {
+      systemIndex,
+      image,
+      bbox: {
+        systemIndex,
+        lineClass: system?.lineClass ?? `abcjs-l${systemIndex}`,
+        minMeasure: system?.minMeasure ?? 1,
+        maxMeasure: system?.maxMeasure ?? 1,
+        left: box.x,
+        top: box.y,
+        bottom: box.y + (box.height || image.height),
+        width: box.width || image.width,
+        height: box.height || image.height,
+      },
+    };
+  }));
+  const events = timeline.events.flatMap((event, index) => {
+    const svg = event.elements?.flat().find((item) => indexes.has(item?.ownerSVGElement))?.ownerSVGElement;
+    const systemIndex = indexes.get(svg);
+    if (systemIndex === undefined || !Number.isFinite(event.left)) return [];
+    const { bbox } = systems[systemIndex];
+    return [{
+      timeSec: event.time,
+      durationSec: (timeline.events[index + 1]?.time ?? timeline.duration) - event.time,
+      systemIndex,
+      measureNumber: event.measureNumber ?? bbox.minMeasure,
+      x: event.left,
+      y: bbox.top,
+      width: 0,
+      height: bbox.height,
+    }];
+  });
+  return { systems, events };
+}
+
 export async function recordVideo({ audio, timeline, rate, score, notation, view, signal, onProgress }) {
   const type = recordingType();
   if (!type) throw new Error('This browser does not support WebM recording.');
   if (timeline.duration / rate > 600) throw new Error('Choose a score under 10 minutes at the selected speed.');
   await audio.resume();
-  const svgs = [...notation.querySelectorAll(':scope svg')];
-  const parts = view === 'sheet' ? await Promise.all(svgs.map((svg) => imageFromScore(svg, signal))) : [];
-  if (view === 'sheet' && !parts.length) throw new Error('Draw a score before recording it.');
+  const sheet = view === 'sheet' ? await prepareSheet(notation, timeline, signal) : { systems: [], events: [] };
   signal.throwIfAborted();
   const canvas = document.createElement('canvas');
   canvas.width = 1280;
   canvas.height = 720;
   const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas rendering is unavailable in this browser.');
+  const renderer = new ScoreVideoRenderer({
+    visualization: view === 'sheet' ? 'sheet' : 'waterfall',
+    waterfallNotes: timeline.notes,
+    width: canvas.width,
+    height: canvas.height,
+    aspectRatio: '16:9',
+    theme: view === 'sheet' ? 'warm' : 'dark',
+    metadata: { title: score.title, composer: score.composer, subtitle: [score.work, score.scope].filter(Boolean).join(' · ') },
+  });
+  const videoTimeline = new ScoreVideoTimeline({
+    introDurationSec: 0,
+    outroDurationSec: 0,
+    scoreDurationSec: timeline.duration,
+  }, sheet.systems.map(({ bbox }) => bbox), sheet.events);
   const stream = canvas.captureStream(30);
   const sound = audio.createMediaStreamDestination();
   sound.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
   const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 3_000_000 });
   const player = new Player(audio, sound);
-  const waterfall = view === 'piano' ? new WaterfallCanvasRenderer(timeline.notes) : null;
   const chunks = [];
   let frame = 0;
   let started = false;
@@ -61,37 +116,10 @@ export async function recordVideo({ audio, timeline, rate, score, notation, view
       }
       function paint() {
         const time = player.time;
-        ctx.fillStyle = '#1f1d19';
-        ctx.fillRect(0, 0, 1280, 720);
-        ctx.fillStyle = '#ece7dd';
-        ctx.font = '46px "Instrument Serif", Georgia';
-        ctx.fillText(score.title.slice(0, 100), 58, 76, 1165);
-        ctx.fillStyle = '#c1b6a5';
-        ctx.font = '18px "DM Sans", sans-serif';
-        ctx.fillText([score.composer, score.work, score.scope].filter(Boolean).join('  ·  '), 59, 108, 1164);
-        if (waterfall) {
-          waterfall.render(ctx, time, { x: 58, y: 150, width: 1164, height: 500 }, 'dark');
-        } else {
-          const event = timeline.events[lastIndexAt(timeline.events, time, (item) => item.time)];
-          const group = event?.elements?.flat().find((item) => item?.ownerSVGElement);
-          const index = Math.max(0, svgs.indexOf(group?.ownerSVGElement));
-          const image = parts[index] ?? parts[0];
-          const scale = Math.min(1085 / image.width, 375 / image.height);
-          const h = image.height * scale;
-          const w = image.width * scale;
-          const x = 640 - w / 2;
-          const y = 400 - h / 2;
-          ctx.fillStyle = '#fffdf8';
-          ctx.fillRect(58, 148, 1164, 508);
-          ctx.drawImage(image, x, y, w, h);
-          if (event?.left != null) {
-            ctx.fillStyle = '#b4472f';
-            ctx.fillRect(x + event.left * scale, y + 13, 2, Math.max(0, h - 26));
-          }
-        }
-        ctx.fillStyle = '#e2805f';
+        // Clamp the final sample to the score phase because this recording has no outro.
+        const frameState = videoTimeline.getFrameState(Math.min(time, videoTimeline.totalDurationSec - .000001));
+        renderer.renderFrame(ctx, frameState, sheet.systems);
         const fraction = Math.min(1, time / timeline.duration);
-        ctx.fillRect(58, 676, 1164 * fraction, 3);
         onProgress(fraction);
         if (started && !player.running && time >= timeline.duration - .01) stop();
         else frame = requestAnimationFrame(draw);
