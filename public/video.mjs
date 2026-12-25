@@ -1,4 +1,4 @@
-import { Player } from './music.mjs';
+import { measureNumberAt, Player } from './music.mjs';
 import { scanScoreSystems, ScoreVideoRenderer, ScoreVideoTimeline } from './vendor/chorale-score.mjs';
 
 const mimeCandidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
@@ -61,7 +61,7 @@ async function prepareSheet(notation, timeline, signal) {
       timeSec: event.time,
       durationSec: (timeline.events[index + 1]?.time ?? timeline.duration) - event.time,
       systemIndex,
-      measureNumber: event.measureNumber ?? bbox.minMeasure,
+      measureNumber: event.measureNumber == null ? bbox.minMeasure : event.measureNumber + 1,
       x: event.left,
       y: bbox.top,
       width: 0,
@@ -69,6 +69,13 @@ async function prepareSheet(notation, timeline, signal) {
     }];
   });
   return { systems, events };
+}
+
+export function videoFrameAt(videoTimeline, timeline, time) {
+  // Clamp the final sample to the score phase because this recording has no outro.
+  const frame = videoTimeline.getFrameState(Math.min(time, videoTimeline.totalDurationSec - .000001));
+  if (frame.scoreState) frame.scoreState.measureNumber = measureNumberAt(timeline, frame.scoreState.scoreTimeSec);
+  return frame;
 }
 
 export async function recordVideo({ audio, timeline, rate, score, notation, view, signal, onProgress }) {
@@ -116,9 +123,7 @@ export async function recordVideo({ audio, timeline, rate, score, notation, view
       }
       function paint() {
         const time = player.time;
-        // Clamp the final sample to the score phase because this recording has no outro.
-        const frameState = videoTimeline.getFrameState(Math.min(time, videoTimeline.totalDurationSec - .000001));
-        renderer.renderFrame(ctx, frameState, sheet.systems);
+        renderer.renderFrame(ctx, videoFrameAt(videoTimeline, timeline, time), sheet.systems);
         const fraction = Math.min(1, time / timeline.duration);
         onProgress(fraction);
         if (started && !player.running && time >= timeline.duration - .01) stop();

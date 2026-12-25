@@ -10,3 +10,5 @@ The catalog stays read-only. ABC Studio keeps a draft in the current browser tab
 | Carry annotations into the desktop app | Future. A portable annotation sidecar needs a versioned format and a desktop importer. |
 
 Keep drafts out of server requests and URLs. Give users a direct install link and concrete import steps next to the actual download.
+
+Import accepts one playable draft of up to 80,000 ABC characters. For MXL, the browser caps the decoded score at 4 MB and the manifest at 64 KB. An import that fails validation leaves the current draft available.

@@ -11,6 +11,11 @@ export function lastIndexAt(items, time, timestamp) {
   return low - 1;
 }
 
+export function measureNumberAt(timeline, scoreTime) {
+  const index = lastIndexAt(timeline.events, scoreTime + .001, (event) => event.time);
+  return (timeline.events[index]?.measureNumber ?? 0) + 1;
+}
+
 export function timeLabel(seconds) {
   const whole = Math.max(0, Math.floor(seconds || 0));
   return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');

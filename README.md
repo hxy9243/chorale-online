@@ -34,7 +34,7 @@ Restart the process after rebuilding the index. Data stays in the ignored .state
 
 ## Standalone review build
 
-When localhost is unavailable, build a single HTML file that runs without network access.
+When localhost is unavailable, build a single HTML file that runs without network access. Building and testing use Node.js 22.22.2+, 24.15.0+, or 26+ on the major versions specified in `package.json`.
 
 ```sh
 npm ci

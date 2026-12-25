@@ -1,4 +1,4 @@
-import { Player, lastIndexAt, scoreTimeline, timeLabel } from './music.mjs';
+import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from './music.mjs';
 import {
   exportToMusicXml, extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
   parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
@@ -66,6 +66,9 @@ let playToken = 0;
 let renderToken = 0;
 let archiveToken = 0;
 let pendingSearch, pendingDraft, toastTimer, recording;
+let fileImportToken = 0;
+const maxAbcLength = 80_000;
+const engravingOptions = { preserveInlineTempo: true };
 const notation = $('notation');
 const storageKey = 'chorale-online-abc-v2';
 const drafts = storedDraft();
@@ -356,21 +359,33 @@ function resetScore() {
   waterfall = null;
   updateTransport();
 }
+function isSingleAbcScore(source) {
+  return source.length <= maxAbcLength && source.trimStart().match(/^X:/gm)?.length === 1 && /^K:/m.test(source);
+}
+
+function validateConvertedDraft(source) {
+  if (!isSingleAbcScore(source)) throw new Error('MusicXML must convert to one ABC score of up to 80,000 characters.');
+  const [tune] = window.ABCJS.parseOnly(prepareAbcForEngraving(source, engravingOptions));
+  const tracks = tune?.setUpAudio().tracks ?? [];
+  if (!tracks.some((track) => track.some((note) => note.cmd === 'note' && note.pitch >= 0 && note.pitch <= 127 && note.duration > 0))) {
+    throw new Error('The MusicXML score has no playable notes.');
+  }
+}
+
 function drawScore(raw) {
   resetScore();
   state.sourceAbc = raw;
-  const headers = raw.trimStart().match(/^X:/gm) ?? [];
   if (!raw.trim()) {
     notation.replaceChildren(h('p', '', 'Paste or open an ABC score to see its notation here.'));
     return false;
   }
-  if (raw.length > 80_000 || headers.length !== 1 || !/^K:/m.test(raw)) {
+  if (!isSingleAbcScore(raw)) {
     notation.replaceChildren(h('p', '', 'Use one ABC tune with X: and K: headers (up to 80,000 characters).'));
     return false;
   }
   // Preserve original headers for file export while excluding study notes from engraving.
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
-  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(display), {
+  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(display, engravingOptions), {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     staffwidth: 690, foregroundColor: '#26231d',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
@@ -382,7 +397,7 @@ function drawScore(raw) {
   });
   const [tune] = tunes;
   if (!tune) return false;
-  hideSyntheticTupletRests(display, tunes);
+  hideSyntheticTupletRests(display, tunes, { ...engravingOptions, engraving: true });
   const timeline = scoreTimeline(tune);
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
@@ -409,6 +424,7 @@ function drawDraft() {
   node.classList.toggle('error', !valid && Boolean($('abcEditor').value.trim()));
   mainHeading(currentWork());
   $('convertXml').disabled = !valid;
+  return valid;
 }
 function setView(view) {
   state.view = view;
@@ -419,9 +435,7 @@ function setView(view) {
   updateFrame();
 }
 function currentMeasure() {
-  if (!state.timeline) return 0;
-  const index = lastIndexAt(state.timeline.events, state.position + .001, (item) => item.time);
-  return (state.timeline.events[index]?.measureNumber ?? 0) + 1;
+  return state.timeline ? measureNumberAt(state.timeline, state.position) : 0;
 }
 function markAnnotations(measure) {
   document.querySelectorAll('.note-card').forEach((button) => {
@@ -724,24 +738,38 @@ $('abcEditor').addEventListener('input', () => {
 });
 $('openAbc').addEventListener('click', () => $('abcFile').click());
 $('abcFile').addEventListener('change', async () => {
+  const token = ++fileImportToken;
   const file = $('abcFile').files[0];
   $('abcFile').value = '';
   if (!file) return;
   if (file.size > 320_000) { toast('Choose a score file under 320 KB.'); return; }
   const isMusicXml = /\.(musicxml|xml|mxl)$/i.test(file.name);
+  const editor = $('abcEditor');
+  const previousDraft = editor.value;
+  const previousOrigin = state.studioOrigin;
   try {
     const { abc, warnings } = isMusicXml
-      ? parseMusicXmlForImport(await extractMusicXml(file))
+      ? parseMusicXmlForImport(await extractMusicXml(file, { maxXmlBytes: 4_000_000, maxContainerBytes: 64_000 }))
       : { abc: await file.text(), warnings: [] };
-    if (state.mode !== 'studio') return;
-    $('abcEditor').value = abc.trimStart();
+    if (token !== fileImportToken || state.mode !== 'studio' || editor.value !== previousDraft || state.studioOrigin !== previousOrigin) return;
+    const draft = abc.trimStart();
+    if (isMusicXml) validateConvertedDraft(draft);
+    clearTimeout(pendingDraft);
+    editor.value = draft;
     state.studioOrigin = null;
-    drawDraft();
+    if (!drawDraft() && isMusicXml) {
+      editor.value = previousDraft;
+      state.studioOrigin = previousOrigin;
+      drawDraft();
+      throw new Error('Could not engrave the converted score.');
+    }
     storeDraft();
     writeLocation(null, 'studio');
     if (warnings.length) toast(warnings.join(' '));
   } catch (error) {
-    toast(isMusicXml ? error.message : 'The ABC file could not be read.');
+    if (token === fileImportToken && state.mode === 'studio') {
+      toast(isMusicXml ? error.message : 'The ABC file could not be read.');
+    }
   }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
