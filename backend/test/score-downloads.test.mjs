@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { downloadLimiter } from '../src/score-downloads.mjs';
 
 test('download quota is independent per client and resets at expiry', () => {
@@ -19,7 +20,8 @@ test('download quota is independent per client and resets at expiry', () => {
 });
 
 test('reviewed attachments and reader files share the HTTP download quota', { timeout: 10_000 }, async () => {
-  const server = spawn(process.execPath, ['src/server.mjs'], {
+  const entry = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
+  const server = spawn(process.execPath, [entry], {
     env: { ...process.env, PORT: '0', DATABASE_URL: '', DOWNLOAD_RATE_LIMIT: '2', DOWNLOAD_RATE_WINDOW_SECONDS: '60' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });

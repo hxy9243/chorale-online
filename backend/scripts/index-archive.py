@@ -10,7 +10,7 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("csv", type=Path)
 parser.add_argument("--source", required=True, choices=["openmusic", "pdmx"])
-parser.add_argument("--output", type=Path, default=Path(".state/archive.sqlite"))
+parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[2] / ".state/archive.sqlite")
 args = parser.parse_args()
 
 def field(row, *names):

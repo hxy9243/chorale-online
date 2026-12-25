@@ -2,9 +2,14 @@
 
 A Recital-style score library, reader, and ABC workspace for Chorale. The starter collection contains four excerpts from named public-domain historical editions.
 
+## Repository layout
+
+- [`chorale-online-ui/`](chorale-online-ui/) contains the browser app, reviewed scores, and offline preview builder. Serve `chorale-online-ui/public/` for a static viewer.
+- [`backend/`](backend/) contains the Node server, Postgres configuration, catalog import, and download limits. The server mounts the UI and API on the same address.
+
 ## Run locally
 
-Use Node.js 22.13 or newer.
+Use Node.js 22.13 or newer. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -18,13 +23,13 @@ Open [the local website](http://127.0.0.1:4178/). Set PORT to use a different lo
 The Postgres archive supports a local OpenMusic metadata CSV and the official PDMX metadata CSV. The Archive tab searches discovery metadata. The Playable tab serves edition-reviewed scores.
 
 ```sh
-docker compose up -d --wait
+docker compose -f backend/compose.yaml up -d --wait
 export DATABASE_URL=postgresql://chorale:chorale@127.0.0.1:55432/chorale_online
 npm run import:archive -- /path/to/openmusic/data/metadata.csv
 npm start
 ```
 
-See [Backend catalog](spec/06-backend.md) for enrichment, search behavior, and download limit settings. Existing SQLite indexes remain available for local inspection through `CHORALE_ARCHIVE` when `DATABASE_URL` is unset. A static host can serve the checked-in public directory for the reviewed collection.
+See [Backend catalog](spec/06-backend.md) for enrichment, search behavior, and download limit settings. Existing SQLite indexes remain available for local inspection through `CHORALE_ARCHIVE` when `DATABASE_URL` is unset.
 
 ## Browser workflow
 
@@ -39,8 +44,8 @@ When localhost is unavailable, build a single HTML file. Compiling the review co
 
 ```sh
 mkdir -p .state
-esbuild public/app.mjs --bundle --format=iife --minify --legal-comments=none --outfile=.state/app.bundle.js
-node scripts/build-preview.mjs .state/Chorale-Online.html .state/app.bundle.js
+esbuild chorale-online-ui/public/app.mjs --bundle --format=iife --minify --legal-comments=none --outfile=.state/app.bundle.js
+node chorale-online-ui/scripts/build-preview.mjs .state/Chorale-Online.html .state/app.bundle.js
 ```
 
 For a private local review only, pass your SQLite index as the final argument to the preview builder. The resulting HTML carries the searchable metadata inside the document. Keep that version local. The portable deliverable contains just the four reviewed scores.

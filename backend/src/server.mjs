@@ -1,14 +1,14 @@
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
 import { postgresArchive } from './archive-postgres.mjs';
 import { scoreDownloads } from './score-downloads.mjs';
 
-const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+const publicDir = dirname(fileURLToPath(import.meta.resolve('chorale-online-ui/catalog.json')));
 const scoreDir = resolve(publicDir, 'scores') + sep;
 const download = await scoreDownloads(publicDir, process.env);
 const pool = process.env.DATABASE_URL && new pg.Pool({
@@ -18,7 +18,8 @@ const pool = process.env.DATABASE_URL && new pg.Pool({
 });
 if (pool) pool.on('error', (error) => console.error('Postgres connection error:', error.message));
 const database = pool ? postgresArchive(pool) : null;
-const archive = database ? null : openArchive(process.env.CHORALE_ARCHIVE ?? '.state/archive.sqlite');
+const localArchivePath = fileURLToPath(new URL('../../.state/archive.sqlite', import.meta.url));
+const archive = database ? null : openArchive(process.env.CHORALE_ARCHIVE ?? localArchivePath);
 const types = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',

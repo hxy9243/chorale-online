@@ -6,16 +6,10 @@
   "engines": {
     "node": ">=22.13"
   },
+  "workspaces": ["backend", "chorale-online-ui"],
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/server.mjs",
-    "import:archive": "node --env-file-if-exists=.env scripts/import-archive.mjs",
-    "test": "node --test test/*.test.mjs"
-  },
-  "dependencies": {
-    "@xmldom/xmldom": "^0.9.12",
-    "csv-parse": "^7.0.3",
-    "csv-stringify": "^6.9.0",
-    "pg": "^8.23.1",
-    "pg-copy-streams": "^7.0.0"
+    "start": "node --env-file-if-exists=.env backend/src/server.mjs",
+    "import:archive": "node --env-file-if-exists=.env backend/scripts/import-archive.mjs",
+    "test": "npm test --workspaces"
   }
 }

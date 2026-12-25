@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import { exportMusicXml } from '../public/musicxml.mjs';
+import { exportMusicXml } from 'chorale-online-ui/musicxml';
 
 const media = {
   abc: 'text/plain; charset=utf-8',

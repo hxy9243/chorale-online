@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const [output, bundle, privateArchive] = process.argv.slice(2);
-if (!output || !bundle) throw new Error('Usage: node scripts/build-preview.mjs <output.html> <app.bundle.js> [private-index.sqlite]');
+if (!output || !bundle) throw new Error('Usage: node chorale-online-ui/scripts/build-preview.mjs <output.html> <app.bundle.js> [private-index.sqlite]');
 const input = (relative) => readFileSync(new URL('../public/' + relative, import.meta.url), 'utf8');
 const safeScript = (source) => source.replaceAll(/<\/script/gi, '<\\/script');
 const catalog = JSON.parse(input('catalog.json'));

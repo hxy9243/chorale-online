@@ -1,0 +1,19 @@
+{
+  "name": "chorale-online-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../.env src/server.mjs",
+    "import:archive": "node --env-file-if-exists=../.env scripts/import-archive.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "chorale-online-ui": "0.1.0",
+    "csv-parse": "^7.0.3",
+    "csv-stringify": "^6.9.0",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0"
+  }
+}

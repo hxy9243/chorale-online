@@ -1,0 +1,13 @@
+{
+  "name": "chorale-online-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./catalog.json": "./public/catalog.json",
+    "./musicxml": "./public/musicxml.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
