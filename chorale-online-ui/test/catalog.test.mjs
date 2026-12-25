@@ -27,6 +27,9 @@ test('landing search and discovery return links to reviewed editions', () => {
   assert.equal(shuffled.length, Math.min(8, catalog.length));
   assert.equal(new Set(shuffled.map(({ id }) => id)).size, shuffled.length);
   assert.ok(shuffled.every(({ id }) => reviewed.has(id)));
+  const limited = catalogResponse(catalog, new URL('/api/archive/shuffle?limit=2', 'http://localhost'));
+  assert.equal(limited.source, 'curated');
+  assert.equal(limited.results.length, 2);
 });
 
 test('playable records match reviewed score files and convert to pitched MusicXML', () => {

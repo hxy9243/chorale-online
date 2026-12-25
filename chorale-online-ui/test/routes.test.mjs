@@ -17,6 +17,9 @@ test('site paths and reader links survive direct navigation', () => {
   assert.equal(readRoute(studio).draft, 'my-draft');
   const reader = routeUrl(studio, 'library', { score: 'bach-bwv846' });
   assert.equal(reader.pathname + reader.search, '/?score=bach-bwv846');
+  const archive = routeUrl(base, 'library', { archive: 'abc123' });
+  assert.equal(archive.pathname + archive.search, '/?archive=abc123');
+  assert.deepEqual(readRoute(archive), { page: 'library', score: null, archive: 'abc123' });
 });
 
 test('standalone routes stay inside the same HTML file', () => {

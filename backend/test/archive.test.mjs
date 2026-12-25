@@ -35,6 +35,14 @@ test('local search tolerates accents, paginates and has no file-delivery fields'
     assert.equal(archive.search('Bach prelude', 2).results.length, 2);
     assert.ok(!('path' in first.results[0]));
     assert.ok(!('url' in first.results[0]));
+    const shuffled = archive.random(5);
+    assert.equal(shuffled.results.length, 5);
+    assert.equal(new Set(shuffled.results.map(({ id }) => id)).size, 5);
+    assert.ok(!('path' in shuffled.results[0]));
+    assert.ok(!('url' in shuffled.results[0]));
+    assert.equal(archive.random(999).results.length, 27);
+    assert.equal(archive.get(1).title, 'Prélude');
+    assert.equal(archive.get(999), null);
     assert.deepEqual(archive.search(')', 1), { results: [], matches: 0 });
     assert.equal(openArchive(join(dir, 'missing.sqlite')), null);
   } finally { rmSync(dir, { recursive: true, force: true }); }

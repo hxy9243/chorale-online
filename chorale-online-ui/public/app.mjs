@@ -77,7 +77,11 @@ let pendingSearch, pendingDraft, toastTimer, recording;
 const notation = $('notation');
 const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
-const showLandingScores = initLanding(loadScore, (id) => siteUrl('library', { score: id }));
+const showLandingScores = initLanding(
+  loadScore,
+  (id) => siteUrl('library', { score: id }),
+  (id) => siteUrl('library', { archive: id }),
+);
 
 function draftRoute(draft) {
   return draft.score ? { score: draft.score } : { draft: draft.id };
@@ -362,7 +366,7 @@ function showArchive(item) {
   root.append(details);
   context();
   updateResults();
-  writeLocation('library');
+  writeLocation('library', { archive: item.id });
 }
 
 function writeLocation(page, params, replace = false) {
@@ -864,7 +868,7 @@ function loadCatalog() {
 async function openLocation() {
   const token = ++locationToken;
   const url = new URL(location.href);
-  const { page, score, draft } = readRoute(url, standalone);
+  const { page, score, draft, archive } = readRoute(url, standalone);
   if (!standalone && page === 'studio' && url.searchParams.get('view') === 'abc') {
     url.pathname = pagePaths.studio;
     url.searchParams.delete('view');
@@ -892,6 +896,17 @@ async function openLocation() {
         $('draftStorageStatus').textContent = 'This draft is available in the browser where it was saved.';
         $('draftStorageStatus').hidden = false;
       }
+    } else if (archive) {
+      const response = await getResource('/api/archive/' + encodeURIComponent(archive));
+      if (token !== locationToken) return;
+      if (response.ok) {
+        const data = await response.json();
+        if (token !== locationToken) return;
+        if (data.info) state.archive = data.info;
+        if (data.result) { showArchive(data.result); return; }
+      }
+      await selectScore(catalog[0]);
+      toast('Archive record not found.');
     } else await selectScore(catalog.find((item) => item.id === score) ?? catalog[0]);
   } catch {
     if (token !== locationToken) return;

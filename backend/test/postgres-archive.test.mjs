@@ -59,6 +59,17 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     assert.equal((await archive.find('bach prelu', 2)).results.length, 1);
     assert.equal((await archive.find('bach prelu', 3)).matches, 26);
 
+    const shuffled = await archive.random(5);
+    assert.equal(shuffled.info.count, 31);
+    assert.equal(shuffled.results.length, 5);
+    assert.equal(new Set(shuffled.results.map(({ id }) => id)).size, 5);
+    assert.ok(!('path' in shuffled.results[0]) && !('search_text' in shuffled.results[0]));
+    assert.equal((await archive.random(99)).results.length, 31);
+    const fetched = await archive.get(result.id);
+    assert.equal(fetched.result.id, result.id);
+    assert.equal(fetched.result.composer, 'Frédéric Chopin');
+    assert.equal((await archive.get('missing-id')).result, null);
+
     await writeFile(scores, 'invalid_column\nAnything\n');
     await assert.rejects(importArchive(client, options), /CSV must contain/);
     assert.equal((await archive.find('chopin op9no2', 1)).results[0].id, result.id);

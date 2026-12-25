@@ -1,6 +1,11 @@
 import { musicalTerms } from './music-search.mjs';
 
 const pageSize = 25;
+const scoreColumns = `
+  score.id, score.title, score.movement_title, score.composer, score.arranger,
+  score.instruments, score.year, score.musical_key, score.opus, score.work_number,
+  score.era, score.time_signatures, score.license_conflict
+`;
 const searchSql = `
   WITH matching AS MATERIALIZED (
     SELECT id, document, document_length
@@ -24,11 +29,30 @@ const searchSql = `
     COALESCE(json_agg(result ORDER BY ranked.relevance DESC, ranked.id), '[]'::json) AS results
   FROM ranked JOIN archive_score score USING (id)
   CROSS JOIN LATERAL (
-    SELECT score.id, score.title, score.movement_title, score.composer, score.arranger,
-      score.instruments, score.year, score.musical_key, score.opus, score.work_number,
-      score.era, score.time_signatures, score.license_conflict
+    SELECT ${scoreColumns}
   ) result
 `;
+const sampleSql = `
+  SELECT ${scoreColumns}
+  FROM archive_score score TABLESAMPLE SYSTEM ($2)
+  ORDER BY random()
+  LIMIT $1
+`;
+const randomSql = `
+  SELECT ${scoreColumns}
+  FROM archive_score score
+  ORDER BY random()
+  LIMIT $1
+`;
+const byIdSql = `
+  SELECT ${scoreColumns}
+  FROM archive_score score
+  WHERE score.id = $1
+`;
+
+export function clampLimit(limit, fallback = 8) {
+  return Math.min(50, Math.max(1, Number.parseInt(limit, 10) || fallback));
+}
 
 export function archiveQuery(input) {
   const { words, fixed, keys, opus } = musicalTerms(input.slice(0, 220));
@@ -67,6 +91,51 @@ export function postgresArchive(pool) {
         }
         await client.query('COMMIT');
         return { ...result, info: info ?? null };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.code === '42P01') return empty;
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async random(limit = 8) {
+      const size = clampLimit(limit);
+      const empty = { info: null, results: [] };
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
+        let results = [];
+        if (info) {
+          if (info.count > 1_000) {
+            const percent = Math.min(100, Math.max(0.1, (size * 2_000) / info.count));
+            ({ rows: results } = await client.query(sampleSql, [size, percent]));
+          }
+          if (results.length < Math.min(size, info.count)) {
+            ({ rows: results } = await client.query(randomSql, [size]));
+          }
+        }
+        await client.query('COMMIT');
+        return { info: info ?? null, results };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.code === '42P01') return empty;
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async get(id) {
+      if (!id) return { info: null, result: null };
+      const empty = { info: null, result: null };
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
+        const { rows: [result] } = info ? await client.query(byIdSql, [id]) : { rows: [] };
+        await client.query('COMMIT');
+        return { info: info ?? null, result: result ?? null };
       } catch (error) {
         await client.query('ROLLBACK');
         if (error.code === '42P01') return empty;

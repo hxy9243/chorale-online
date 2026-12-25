@@ -3,11 +3,11 @@ import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogResponse, isCatalogRequest } from 'chorale-online-ui/catalog';
+import { catalogResponse, shuffleCatalog } from 'chorale-online-ui/catalog';
 import { pageAtPath, pagePaths } from 'chorale-online-ui/routes';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
-import { postgresArchive } from './archive-postgres.mjs';
+import { clampLimit, postgresArchive } from './archive-postgres.mjs';
 import { scoreDownloads } from './score-downloads.mjs';
 
 const publicDir = dirname(fileURLToPath(import.meta.resolve('chorale-online-ui/catalog.json')));
@@ -49,7 +49,22 @@ const server = createServer(async (req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
   try {
     const url = new URL(req.url, 'http://localhost');
-    if (isCatalogRequest(url)) return json(res, catalogResponse(catalog, url));
+    if (url.pathname === '/api/archive/shuffle' || url.pathname === '/api/discovery') {
+      const limit = clampLimit(url.searchParams.get('limit'));
+      const data = database ? await database.random(limit) : archive
+        ? { info: archive.info, ...archive.random(limit) } : { info: null, results: [] };
+      if (data.info) return json(res, { source: 'archive', ...data });
+      const results = shuffleCatalog(catalog, limit).map(({ id, title, composer, work }) => ({ id, title, composer, work }));
+      return json(res, { source: 'curated', info: null, results });
+    }
+    if (url.pathname === '/api/search') {
+      const page = Math.min(12_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
+      const query = url.searchParams.get('q') ?? '';
+      const data = database ? await database.find(query, page) : archive
+        ? { info: archive.info, ...archive.search(query, page) } : { info: null, results: [], matches: 0 };
+      if (data.info) return json(res, { source: 'archive', page, ...data });
+      return json(res, catalogResponse(catalog, url));
+    }
     if (url.pathname === '/api/archive') {
       const page = Math.min(12_000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
       const query = url.searchParams.get('q') ?? '';
@@ -60,6 +75,14 @@ const server = createServer(async (req, res) => {
       return json(res, { page, ...data });
     }
     const route = decodeURIComponent(url.pathname);
+    if (route.startsWith('/api/archive/')) {
+      const id = route.slice('/api/archive/'.length);
+      if (!id || id.includes('/')) return res.writeHead(404).end();
+      const data = database ? await database.get(id)
+        : archive ? { info: archive.info, result: archive.get(id) } : { info: null, result: null };
+      if (!data.result) return res.writeHead(404).end();
+      return json(res, data);
+    }
     if (route.startsWith('/api/download/')) return await download(req, res, route.slice('/api/download/'.length), true);
     const page = pageAtPath(route);
     if (page && url.pathname !== pagePaths[page]) {

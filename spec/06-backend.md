@@ -14,6 +14,8 @@ Start the server with `npm start` from the repository root or `backend/`. It rea
 
 The example query asks for E major. If an opus query has no exact key match, the server tries the same note name and mode with other accidentals. The UI identifies this fallback and shows the actual key for each result. Chopin’s Op. 9 No. 2 appears as E-flat major.
 
+`GET /api/search?q=...&page=1` powers the landing page search bar using the connected PostgreSQL or SQLite archive, falling back to the curated playable catalog when no archive is connected. `GET /api/archive/shuffle?limit=8` (and `GET /api/discovery?limit=8`, clamped to 1–50) returns a random sample of archive records (using `TABLESAMPLE SYSTEM` with an `ORDER BY random()` fallback for small tables on PostgreSQL) and falls back to shuffled playable editions when no archive is connected. `GET /api/archive/<id>` fetches discovery metadata for a single archive record.
+
 Run `TEST_DATABASE_URL="$DATABASE_URL" npm test` from the repository root to test both packages, including the Postgres integration test. It creates and removes an isolated schema.
 
 ## Score downloads

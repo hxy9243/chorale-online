@@ -71,6 +71,11 @@ svg.icon{width:17px;height:17px;flex:none}
 .score-thumbnail svg{display:block;width:100%;height:auto;flex:none}
 .score-thumbnail-engraving{position:fixed;inset:0 auto auto -10000px;width:700px;visibility:hidden;pointer-events:none}
 .score-thumbnail-unavailable{margin:auto;color:var(--paper-muted);font-size:12px}
+.score-thumbnail-archive{display:grid;gap:6px;align-content:center;justify-items:start;height:100%;padding:0 4%;color:var(--paper-ink)}
+.score-thumbnail-eyebrow{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--paper-muted)}
+.score-thumbnail-archive strong{font:clamp(18px,2vw,24px)/1.15 var(--serif);font-weight:400}
+.score-thumbnail-detail{color:var(--paper-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+.landing-pagination{justify-content:center;gap:14px;margin-top:24px}
 .score-card-details{display:flex;justify-content:space-between;gap:8px;padding:13px 14px 14px}
 .score-card-copy{min-width:0;overflow-wrap:anywhere}
 .score-card-title{font:24px/1.1 var(--serif);margin:0}

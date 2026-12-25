@@ -14,6 +14,8 @@ export function openArchive(path) {
     WHERE search MATCH ? ORDER BY rank, search.rowid LIMIT ? OFFSET ?
   `);
   const count = db.prepare('SELECT count(*) AS count FROM search WHERE search MATCH ?');
+  const random = db.prepare('SELECT * FROM score ORDER BY random() LIMIT ?');
+  const byId = db.prepare('SELECT * FROM score WHERE id = ?');
   return {
     info,
     search(query, page) {
@@ -25,6 +27,14 @@ export function openArchive(path) {
         results: search.all(expression, size, offset),
         matches: count.get(expression).count,
       };
+    },
+    random(limit = 8) {
+      const size = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 8));
+      return { results: random.all(size) };
+    },
+    get(id) {
+      if (!id) return null;
+      return byId.get(id) ?? null;
     },
   };
 }
