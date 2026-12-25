@@ -11,4 +11,4 @@ The catalog stays read-only. ABC Studio keeps a draft in the current browser tab
 
 Keep drafts out of server requests and URLs. Give users a direct install link and concrete import steps next to the actual download.
 
-Import accepts one playable draft of up to 80,000 ABC characters. For MXL, the browser caps the decoded score at 4 MB and the manifest at 64 KB. An import that fails validation leaves the current draft available.
+An opened ABC file must contain text and fit within 80,000 characters. ABC Studio lets users repair incomplete notation. MusicXML and MXL files must convert to one playable ABC tune within the same character limit. For MXL, the browser caps the decoded score at 4 MB and the manifest at 64 KB. An import that fails validation leaves the current draft available.

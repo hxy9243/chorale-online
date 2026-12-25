@@ -753,6 +753,8 @@ $('abcFile').addEventListener('change', async () => {
       : { abc: await file.text(), warnings: [] };
     if (token !== fileImportToken || state.mode !== 'studio' || editor.value !== previousDraft || state.studioOrigin !== previousOrigin) return;
     const draft = abc.trimStart();
+    if (!draft.trim()) throw new Error('The score file is empty.');
+    if (draft.length > maxAbcLength) throw new Error('Choose a score with up to 80,000 ABC characters.');
     if (isMusicXml) validateConvertedDraft(draft);
     clearTimeout(pendingDraft);
     editor.value = draft;
@@ -768,7 +770,7 @@ $('abcFile').addEventListener('change', async () => {
     if (warnings.length) toast(warnings.join(' '));
   } catch (error) {
     if (token === fileImportToken && state.mode === 'studio') {
-      toast(isMusicXml ? error.message : 'The ABC file could not be read.');
+      toast(error?.message || 'The score file could not be read.');
     }
   }
 });
