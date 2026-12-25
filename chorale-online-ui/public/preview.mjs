@@ -1,6 +1,6 @@
-import { catalogResponse, isCatalogRequest } from './catalog.mjs';
+import { catalogResponse, clampLimit, clampPage, isCatalogRequest } from './catalog.mjs';
 
-let indexed;
+const indexCache = new WeakMap();
 let staticCatalog;
 const fold = (value) => (value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const tokens = (value) => fold(value).match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -11,12 +11,16 @@ function archiveRecord(row) {
 }
 
 function previewArchive(data, params) {
-  if (!data) return { info: null };
-  const page = Math.max(1, Number.parseInt(params.get('page'), 10) || 1);
+  if (!data?.info || !Array.isArray(data.records)) return { info: null };
+  const page = clampPage(params.get('page'));
   const terms = tokens((params.get('q') || '').slice(0, 220)).slice(0, 12);
   if (!terms.length) return { info: data.info, page, results: [], matches: 0 };
 
-  indexed ??= data.records.map((row) => tokens(row.slice(1, 5).join(' ')));
+  let indexed = indexCache.get(data.records);
+  if (!indexed) {
+    indexed = data.records.map((row) => tokens(row.slice(1, 5).join(' ')));
+    indexCache.set(data.records, indexed);
+  }
   const results = [];
   const offset = (page - 1) * 25;
   let matches = 0;
@@ -29,7 +33,7 @@ function previewArchive(data, params) {
 }
 
 function previewShuffle(data, params) {
-  const limit = Math.min(50, Math.max(1, Number.parseInt(params.get('limit'), 10) || 8));
+  const limit = clampLimit(params.get('limit'));
   const pool = data.records.slice();
   const count = Math.min(limit, pool.length);
   for (let i = 0; i < count; i++) {
@@ -53,23 +57,31 @@ export async function getResource(path) {
     }
     return Response.json(catalogResponse(staticCatalog, url));
   }
-  if (url.pathname === '/api/archive/shuffle' || url.pathname === '/api/discovery') {
-    if (data.archive?.info) return Response.json(previewShuffle(data.archive, url.searchParams));
+  let route;
+  try {
+    route = decodeURIComponent(url.pathname);
+  } catch {
+    return new Response('Bad request', { status: 400 });
+  }
+  const hasArchive = Boolean(data.archive?.info && Array.isArray(data.archive.records));
+  if (route === '/api/archive/shuffle' || route === '/api/discovery') {
+    if (hasArchive) return Response.json(previewShuffle(data.archive, url.searchParams));
     return Response.json(catalogResponse(data.catalog, url));
   }
-  if (url.pathname === '/api/search') {
-    if (data.archive?.info) return Response.json({ source: 'archive', ...previewArchive(data.archive, url.searchParams) });
+  if (route === '/api/search') {
+    if (hasArchive) return Response.json({ source: 'archive', ...previewArchive(data.archive, url.searchParams) });
     return Response.json(catalogResponse(data.catalog, url));
   }
-  if (url.pathname === '/catalog.json') return Response.json(data.catalog);
-  if (url.pathname === '/api/archive') return Response.json(previewArchive(data.archive, url.searchParams));
-  if (url.pathname.startsWith('/api/archive/')) {
-    const id = decodeURIComponent(url.pathname.slice('/api/archive/'.length));
-    const row = data.archive?.records.find((entry) => entry[0] === id);
+  if (route === '/catalog.json') return Response.json(data.catalog);
+  if (route === '/api/archive') return Response.json(previewArchive(data.archive, url.searchParams));
+  if (route.startsWith('/api/archive/')) {
+    const id = route.slice('/api/archive/'.length);
+    if (!id || id.includes('/') || id.length > 220 || !hasArchive) return new Response('Not found', { status: 404 });
+    const row = data.archive.records.find((entry) => entry[0] === id);
     return row ? Response.json({ info: data.archive.info, result: archiveRecord(row) })
       : new Response('Not found', { status: 404 });
   }
-  const name = url.pathname.match(/^\/scores\/([a-z\d-]+)\.abc$/)?.[1];
+  const name = route.match(/^\/scores\/([a-z\d-]+)\.abc$/)?.[1];
   if (name && data.scores[name]) return new Response(data.scores[name]);
   return new Response('Missing preview asset', { status: 404 });
 }

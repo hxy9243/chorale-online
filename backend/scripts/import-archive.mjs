@@ -12,7 +12,7 @@ import { indexMusic } from '../src/music-search.mjs';
 
 const columns = [
   'id', 'title', 'movement_title', 'composer', 'arranger', 'instruments', 'year', 'musical_key',
-  'opus', 'work_number', 'era', 'time_signatures', 'license_conflict', 'search_text',
+  'opus', 'work_number', 'era', 'time_signatures', 'license_conflict', 'search_text', 'row_num',
 ];
 const titleColumns = ['title', 'movement_title', 'song_name', 'name'];
 const missingValues = new Set(['', 'nan', 'none', 'null', 'n/a', 'na']);
@@ -61,21 +61,24 @@ async function* metadata(path, source, enrichment) {
     const movement = field(row, 'movement_title');
     const conflict = field(row, 'license_conflict').toLowerCase();
     number++;
-    yield indexMusic({
-      id,
-      title,
-      movement_title: movement === title ? '' : movement,
-      composer: field(extra, 'composer_canonical') || field(row, 'composer_canonical', 'composer', 'composer_name', 'artist', 'artist_name'),
-      arranger: field(row, 'arranger'),
-      instruments: field(row, 'instruments', 'instrumentation', 'instrument'),
-      year: field(row, 'year'),
-      musical_key: field(row, 'keys', 'key'),
-      opus: field(row, 'opus'),
-      work_number: field(row, 'work_number'),
-      era: field(extra, 'era') || field(row, 'era'),
-      time_signatures: field(row, 'time_signatures'),
-      license_conflict: ['true', 'false'].includes(conflict) ? conflict : 'unknown',
-    });
+    yield {
+      ...indexMusic({
+        id,
+        title,
+        movement_title: movement === title ? '' : movement,
+        composer: field(extra, 'composer_canonical') || field(row, 'composer_canonical', 'composer', 'composer_name', 'artist', 'artist_name'),
+        arranger: field(row, 'arranger'),
+        instruments: field(row, 'instruments', 'instrumentation', 'instrument'),
+        year: field(row, 'year'),
+        musical_key: field(row, 'keys', 'key'),
+        opus: field(row, 'opus'),
+        work_number: field(row, 'work_number'),
+        era: field(extra, 'era') || field(row, 'era'),
+        time_signatures: field(row, 'time_signatures'),
+        license_conflict: ['true', 'false'].includes(conflict) ? conflict : 'unknown',
+      }),
+      row_num: number,
+    };
   }
 }
 
@@ -86,7 +89,9 @@ export async function importArchive(client, { path, source, enrichmentPath }) {
   try {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('chorale-online:archive-import'))");
     await client.query(schema);
-    await client.query('DELETE FROM archive_score; DELETE FROM archive_term; DELETE FROM archive_info');
+    await client.query('ALTER TABLE archive_score ADD COLUMN IF NOT EXISTS row_num integer');
+    await client.query('CREATE UNIQUE INDEX IF NOT EXISTS archive_score_row_num_idx ON archive_score (row_num) WHERE row_num IS NOT NULL');
+    await client.query('TRUNCATE archive_score, archive_term, archive_info');
     const copy = client.query(copyFrom(`COPY archive_score (${columns.join(', ')}) FROM STDIN WITH (FORMAT csv)`));
     await pipeline(metadata(path, source, enrichment), stringify({ columns, quoted_empty: true }), copy);
     const { rows: [info] } = await client.query(`

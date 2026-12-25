@@ -64,15 +64,38 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     assert.equal(shuffled.results.length, 5);
     assert.equal(new Set(shuffled.results.map(({ id }) => id)).size, 5);
     assert.ok(!('path' in shuffled.results[0]) && !('search_text' in shuffled.results[0]));
+    assert.ok(!('row_num' in shuffled.results[0]));
+    assert.equal((await archive.random(0)).results.length, 1);
     assert.equal((await archive.random(99)).results.length, 31);
     const fetched = await archive.get(result.id);
     assert.equal(fetched.result.id, result.id);
     assert.equal(fetched.result.composer, 'Frédéric Chopin');
     assert.equal((await archive.get('missing-id')).result, null);
 
+    // Confirm TABLESAMPLE fallback works on legacy schemas without row_num and >1000 rows.
+    const bulkRows = Array.from({ length: 1_050 }, (_, index) => `row${index},local,Etude ${index},Chopin,C,Piano`);
+    await writeFile(scores, header + bulkRows.join('\n'));
+    assert.deepEqual(await importArchive(client, options), { source: 'openmusic', count: 1_050 });
+    const rowNumStats = await client.query('SELECT min(row_num)::int AS lo, max(row_num)::int AS hi, count(*)::int AS n FROM archive_score');
+    assert.deepEqual(rowNumStats.rows[0], { lo: 1, hi: 1_050, n: 1_050 });
+    const indexedSample = await archive.random(8);
+    assert.equal(indexedSample.results.length, 8);
+    assert.equal(new Set(indexedSample.results.map(({ id }) => id)).size, 8);
+
+    await client.query('ALTER TABLE archive_score DROP COLUMN row_num');
+    const legacySample = await archive.random(8);
+    assert.equal(legacySample.results.length, 8);
+    assert.equal(new Set(legacySample.results.map(({ id }) => id)).size, 8);
+
+    // Verify missing-table (42P01) handling across find, random, and get.
+    await client.query('DROP TABLE archive_info, archive_term, archive_score');
+    assert.deepEqual(await archive.find('chopin', 1), { info: null, results: [], matches: 0 });
+    assert.deepEqual(await archive.random(8), { info: null, results: [] });
+    assert.deepEqual(await archive.get('any'), { info: null, result: null });
+
     await writeFile(scores, 'invalid_column\nAnything\n');
     await assert.rejects(importArchive(client, options), /CSV must contain/);
-    assert.equal((await archive.find('chopin op9no2', 1)).results[0].id, result.id);
+    assert.deepEqual(await archive.find('chopin op9no2', 1), { info: null, results: [], matches: 0 });
   } finally {
     await pool.end();
     await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => {});

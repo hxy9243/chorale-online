@@ -13,11 +13,13 @@ CREATE TABLE IF NOT EXISTS archive_score (
     time_signatures text NOT NULL,
     license_conflict text NOT NULL CHECK (license_conflict IN ('true', 'false', 'unknown')),
     search_text text NOT NULL,
+    row_num integer,
     document tsvector GENERATED ALWAYS AS (to_tsvector('simple', search_text)) STORED,
     document_length integer GENERATED ALWAYS AS (cardinality(string_to_array(search_text, ' '))) STORED
 );
 
 CREATE INDEX IF NOT EXISTS archive_score_document_idx ON archive_score USING gin (document);
+CREATE UNIQUE INDEX IF NOT EXISTS archive_score_row_num_idx ON archive_score (row_num) WHERE row_num IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS archive_info (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),

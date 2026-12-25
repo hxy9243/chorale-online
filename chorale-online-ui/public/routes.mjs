@@ -25,7 +25,7 @@ export function routeUrl(base, page, { score, draft, archive } = {}, standalone 
   url.search = '';
   url.hash = '';
   if (score) url.searchParams.set('score', score);
-  if (archive) url.searchParams.set('archive', archive);
+  else if (archive) url.searchParams.set('archive', archive);
   if (page === 'studio' && draft) url.searchParams.set('draft', draft);
   if (page === 'studio' && standalone) url.searchParams.set('view', 'abc');
   if (page === 'about' && standalone) url.searchParams.set('view', 'about');

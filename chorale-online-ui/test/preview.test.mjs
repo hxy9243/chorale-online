@@ -29,8 +29,22 @@ test('offline preview uses embedded metadata and scores, with no requests', asyn
     const fetched = await (await getResource('/api/archive/abc')).json();
     assert.equal(fetched.result.id, 'abc');
     assert.equal((await getResource('/api/archive/missing')).status, 404);
+    assert.equal((await getResource('/api/archive/a/b')).status, 404);
+    assert.equal((await getResource('/api/archive/%E0%A4%A')).status, 400);
     assert.equal(await (await getResource('/scores/bach-bwv846.abc')).text(), 'X:1');
     assert.equal((await getResource('/scores/unknown.abc')).status, 404);
+
+    // Replacing records must invalidate the WeakMap index cache.
+    globalThis.choralePreview.archive = {
+      info: { source: 'openmusic', count: 30 },
+      records: Array.from({ length: 30 }, (_, i) => [
+        `r-${i}`, `Etude ${i}`, 'Chopin', 'Piano', '1830', 'C major', 'unknown',
+      ]),
+    };
+    const page2 = await (await getResource('/api/search?q=chopin&page=2')).json();
+    assert.equal(page2.page, 2);
+    assert.equal(page2.matches, 30);
+    assert.equal(page2.results.length, 5);
 
     delete globalThis.choralePreview.archive;
     const fallbackSearch = await (await getResource('/api/search?q=prelude')).json();
@@ -39,5 +53,6 @@ test('offline preview uses embedded metadata and scores, with no requests', asyn
     const fallbackShuffle = await (await getResource('/api/archive/shuffle')).json();
     assert.equal(fallbackShuffle.source, 'curated');
     assert.deepEqual(fallbackShuffle.results.map(({ id }) => id), ['bach-bwv846']);
+    assert.equal((await getResource('/api/archive/abc')).status, 404);
   } finally { delete globalThis.choralePreview; }
 });

@@ -1,4 +1,7 @@
+import { clampLimit } from 'chorale-online-ui/catalog';
 import { musicalTerms } from './music-search.mjs';
+
+export { clampLimit };
 
 const pageSize = 25;
 const scoreColumns = `
@@ -32,6 +35,17 @@ const searchSql = `
     SELECT ${scoreColumns}
   ) result
 `;
+const hasRowNumSql = `
+  SELECT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'archive_score'::regclass AND attname = 'row_num' AND NOT attisdropped
+  ) AS present
+`;
+const byRowNumsSql = `
+  SELECT ${scoreColumns}
+  FROM archive_score score
+  WHERE score.row_num = ANY ($1::integer[])
+`;
 const sampleSql = `
   SELECT ${scoreColumns}
   FROM archive_score score TABLESAMPLE SYSTEM ($2)
@@ -50,8 +64,41 @@ const byIdSql = `
   WHERE score.id = $1
 `;
 
-export function clampLimit(limit, fallback = 8) {
-  return Math.min(50, Math.max(1, Number.parseInt(limit, 10) || fallback));
+function sampleIndices(total, count) {
+  const target = Math.min(total, count);
+  if (total <= target) return Array.from({ length: target }, (_, i) => i + 1);
+  const picked = new Set();
+  while (picked.size < target) {
+    picked.add(1 + Math.floor(Math.random() * total));
+  }
+  return [...picked];
+}
+
+function shuffleInPlace(items) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+async function withReadTransaction(pool, empty, run) {
+  const client = await pool.connect();
+  let releaseError;
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
+    const payload = await run(client, info ?? null);
+    await client.query('COMMIT');
+    return { ...payload, info: info ?? null };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => { releaseError = error; });
+    if (error.code === '42P01') return empty;
+    if (error.code === '57014' || error.code?.startsWith?.('08')) releaseError = error;
+    throw error;
+  } finally {
+    client.release(releaseError);
+  }
 }
 
 export function archiveQuery(input) {
@@ -76,12 +123,9 @@ export function postgresArchive(pool) {
   return {
     async find(query, page) {
       const empty = { info: null, results: [], matches: 0 };
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
+      return withReadTransaction(pool, empty, async (client, info) => {
         const { text, exact, relaxed } = archiveQuery(query);
-        let result = empty;
+        let result = { results: [], matches: 0 };
         if (info && (text.length || exact.length)) {
           result = await rankedSearch(client, text, exact, page);
           if (!result.matches && relaxed) {
@@ -89,60 +133,41 @@ export function postgresArchive(pool) {
             if (result.matches) result.keyFallback = true;
           }
         }
-        await client.query('COMMIT');
-        return { ...result, info: info ?? null };
-      } catch (error) {
-        await client.query('ROLLBACK');
-        if (error.code === '42P01') return empty;
-        throw error;
-      } finally {
-        client.release();
-      }
+        return result;
+      });
     },
     async random(limit = 8) {
       const size = clampLimit(limit);
       const empty = { info: null, results: [] };
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
+      return withReadTransaction(pool, empty, async (client, info) => {
         let results = [];
         if (info) {
-          if (info.count > 1_000) {
-            const percent = Math.min(100, Math.max(0.1, (size * 2_000) / info.count));
-            ({ rows: results } = await client.query(sampleSql, [size, percent]));
+          const target = Math.min(size, info.count);
+          const { rows: [col] } = await client.query(hasRowNumSql);
+          if (col?.present) {
+            const picks = sampleIndices(info.count, target);
+            ({ rows: results } = await client.query(byRowNumsSql, [picks]));
+            shuffleInPlace(results);
           }
-          if (results.length < Math.min(size, info.count)) {
-            ({ rows: results } = await client.query(randomSql, [size]));
+          if (results.length < target && info.count > 1_000) {
+            const percent = Math.min(100, Math.max(0.1, (target * 2_000) / info.count));
+            ({ rows: results } = await client.query(sampleSql, [target, percent]));
+          }
+          if (results.length < target) {
+            ({ rows: results } = await client.query(randomSql, [target]));
           }
         }
-        await client.query('COMMIT');
-        return { info: info ?? null, results };
-      } catch (error) {
-        await client.query('ROLLBACK');
-        if (error.code === '42P01') return empty;
-        throw error;
-      } finally {
-        client.release();
-      }
+        return { results };
+      });
     },
     async get(id) {
       if (!id) return { info: null, result: null };
       const empty = { info: null, result: null };
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        const { rows: [info] } = await client.query('SELECT source, count FROM archive_info');
-        const { rows: [result] } = info ? await client.query(byIdSql, [id]) : { rows: [] };
-        await client.query('COMMIT');
-        return { info: info ?? null, result: result ?? null };
-      } catch (error) {
-        await client.query('ROLLBACK');
-        if (error.code === '42P01') return empty;
-        throw error;
-      } finally {
-        client.release();
-      }
+      return withReadTransaction(pool, empty, async (client, info) => {
+        if (!info) return { result: null };
+        const { rows: [result] } = await client.query(byIdSql, [id]);
+        return { result: result ?? null };
+      });
     },
   };
 }

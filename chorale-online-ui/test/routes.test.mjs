@@ -20,6 +20,11 @@ test('site paths and reader links survive direct navigation', () => {
   const archive = routeUrl(base, 'library', { archive: 'abc123' });
   assert.equal(archive.pathname + archive.search, '/?archive=abc123');
   assert.deepEqual(readRoute(archive), { page: 'library', score: null, archive: 'abc123' });
+  // Empty archive param still opens library view safely.
+  assert.equal(readRoute(new URL('/?archive=', base)).page, 'library');
+  // score takes precedence when both score and archive are passed.
+  const both = routeUrl(base, 'library', { score: 'bach-bwv846', archive: 'abc123' });
+  assert.equal(both.search, '?score=bach-bwv846');
 });
 
 test('standalone routes stay inside the same HTML file', () => {
@@ -27,6 +32,9 @@ test('standalone routes stay inside the same HTML file', () => {
   const studio = routeUrl(file, 'studio', { score: 'bach-bwv846' }, true);
   assert.equal(studio.href, file + '?score=bach-bwv846&view=abc');
   assert.equal(readRoute(studio, true).page, 'studio');
+  const archive = routeUrl(file, 'library', { archive: 'abc123' }, true);
+  assert.equal(archive.href, file + '?archive=abc123');
+  assert.equal(readRoute(archive, true).archive, 'abc123');
   assert.equal(routeUrl(studio, 'landing', {}, true).href, file);
   assert.equal(readRoute(routeUrl(file, 'about', {}, true), true).page, 'about');
 });

@@ -24,7 +24,7 @@ test('local search tolerates accents, paginates and has no file-delivery fields'
         tokenize='unicode61 remove_diacritics 2');
     `);
     const insert = db.prepare("INSERT INTO score VALUES (?, 'Prélude', 'Bach', 'Piano', '1722', 'C', 'unknown')");
-    for (let id = 1; id <= 27; id++) insert.run(id);
+    for (let i = 1; i <= 27; i++) insert.run(`score-${i.toString(16).padStart(4, '0')}`);
     db.exec("INSERT INTO search(search) VALUES ('rebuild')");
     db.close();
     const archive = openArchive(path);
@@ -40,9 +40,10 @@ test('local search tolerates accents, paginates and has no file-delivery fields'
     assert.equal(new Set(shuffled.results.map(({ id }) => id)).size, 5);
     assert.ok(!('path' in shuffled.results[0]));
     assert.ok(!('url' in shuffled.results[0]));
+    assert.equal(archive.random(0).results.length, 1);
     assert.equal(archive.random(999).results.length, 27);
-    assert.equal(archive.get(1).title, 'Prélude');
-    assert.equal(archive.get(999), null);
+    assert.equal(archive.get('score-0001').title, 'Prélude');
+    assert.equal(archive.get('missing-id'), null);
     assert.deepEqual(archive.search(')', 1), { results: [], matches: 0 });
     assert.equal(openArchive(join(dir, 'missing.sqlite')), null);
   } finally { rmSync(dir, { recursive: true, force: true }); }

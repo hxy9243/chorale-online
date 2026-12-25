@@ -171,7 +171,7 @@ function updateResults(message) {
   pressed('curatedTab', !isArchive);
   pressed('archiveTab', isArchive);
   $('resultLabel').textContent = isArchive ? 'Archive results' : 'Reviewed editions';
-  $('archiveAttribution').hidden = !isArchive || state.archive?.source !== 'pdmx';
+  $('archiveAttribution').hidden = !(isArchive || state.archiveDetail) || state.archive?.source !== 'pdmx';
   $('archiveKeyFallback').hidden = !isArchive || !state.keyFallback || !!message;
   const query = $('search').value.trim();
   const items = isArchive ? state.archiveList : searchCatalog(catalog, query);
@@ -199,7 +199,7 @@ function updateResults(message) {
       button.append(tile, copy);
       button.addEventListener('click', () => {
         document.body.classList.remove('catalog-open');
-        if (isArchive) showArchive(item);
+        if (isArchive) showArchive(item, true);
         else selectScore(item, true);
       });
       row.append(button);
@@ -342,7 +342,7 @@ function context() {
   markAnnotations(currentMeasure());
 }
 
-function showArchive(item) {
+function showArchive(item, updateUrl = false) {
   clearTimeout(pendingDraft);
   renderToken++;
   resetScore();
@@ -366,7 +366,7 @@ function showArchive(item) {
   root.append(details);
   context();
   updateResults();
-  writeLocation('library', { archive: item.id });
+  if (updateUrl) writeLocation('library', { archive: item.id });
 }
 
 function writeLocation(page, params, replace = false) {
@@ -856,7 +856,7 @@ function loadCatalog() {
     downloadApi = response.headers.get('X-Chorale-Download-API') === '1';
     catalog = await response.json();
     getResource('/api/archive').then((archive) => archive.ok ? archive.json() : {}).then((data) => {
-      state.archive = data.info ?? null;
+      if (data.info || state.archive == null) state.archive = data.info ?? null;
     }).catch(() => {});
   }).catch((error) => {
     catalogRequest = null;
@@ -897,16 +897,25 @@ async function openLocation() {
         $('draftStorageStatus').hidden = false;
       }
     } else if (archive) {
-      const response = await getResource('/api/archive/' + encodeURIComponent(archive));
-      if (token !== locationToken) return;
-      if (response.ok) {
-        const data = await response.json();
+      let message = 'Archive is temporarily unavailable.';
+      try {
+        const response = await getResource('/api/archive/' + encodeURIComponent(archive));
         if (token !== locationToken) return;
-        if (data.info) state.archive = data.info;
-        if (data.result) { showArchive(data.result); return; }
+        if (response.ok) {
+          const data = await response.json();
+          if (token !== locationToken) return;
+          if (data.info) state.archive = data.info;
+          if (data.result) { showArchive(data.result, false); return; }
+          message = 'Archive record not found.';
+        } else if (response.status === 404) {
+          message = 'Archive record not found.';
+        }
+      } catch {
+        if (token !== locationToken) return;
       }
       await selectScore(catalog[0]);
-      toast('Archive record not found.');
+      if (catalog[0]) writeLocation('library', { score: catalog[0].id }, true);
+      toast(message);
     } else await selectScore(catalog.find((item) => item.id === score) ?? catalog[0]);
   } catch {
     if (token !== locationToken) return;

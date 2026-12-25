@@ -31,19 +31,21 @@
         <input id="landingSearch" name="q" type="search" placeholder="Title or composer" aria-label="Search scores" autocomplete="off" spellcheck="false">
         <button class="button primary" type="submit">Search</button>
       </form>
+      <p class="landing-playable-link"><a href="/?view=library" data-page="library">Browse playable editions ↗</a></p>
     </header>
     <section class="landing-collection" aria-labelledby="landingCollectionTitle">
       <div class="landing-collection-head">
-        <h2 id="landingCollectionTitle">Discover scores</h2>
+        <h2 id="landingCollectionTitle" tabindex="-1">Discover scores</h2>
         <button id="shuffleScores" class="button subtle" type="button" data-icon="shuffle">Shuffle</button>
       </div>
       <p id="landingStatus" class="landing-status" role="status"></p>
       <ul id="landingScores" class="landing-scores"></ul>
       <div id="landingPagination" class="pagination landing-pagination" hidden>
-        <button id="landingPrevPage" class="icon-button" data-icon="left" aria-label="Previous page"></button>
+        <button id="landingPrevPage" type="button" class="icon-button" data-icon="left" aria-label="Previous page"></button>
         <span id="landingPageLabel"></span>
-        <button id="landingNextPage" class="icon-button" data-icon="right" aria-label="Next page"></button>
+        <button id="landingNextPage" type="button" class="icon-button" data-icon="right" aria-label="Next page"></button>
       </div>
+      <p id="landingAttribution" class="archive-attribution landing-attribution" hidden>Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick. <a href="https://doi.org/10.5281/zenodo.15571083" target="_blank" rel="noreferrer">PDMX v9</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Fields normalized for search.</p>
     </section>
   </main>
   <main id="about" class="about" hidden>
@@ -65,7 +67,7 @@
   <template id="scoreCard">
     <li>
       <a class="score-card" target="_blank" rel="noopener">
-        <div class="score-thumbnail" aria-hidden="true"></div>
+        <div class="score-thumbnail"></div>
         <div class="score-card-details">
           <div class="score-card-copy">
             <h3 class="score-card-title"></h3>
