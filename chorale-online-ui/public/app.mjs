@@ -6,7 +6,10 @@ import { getResource } from './preview.mjs';
 import { searchCatalog } from './catalog.mjs';
 import { initLanding } from './landing.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
-import { bookmarkedScores, findDraft, migrateTabDrafts, newDraft, saveDraft, savedDrafts, setBookmarked } from './user-library.mjs';
+import {
+  bookmarkedScores, findArchiveRecord, findDraft, migrateTabDrafts, newDraft,
+  removeArchiveRecord, saveArchiveRecord, saveDraft, savedArchiveRecords, savedDrafts, setBookmarked,
+} from './user-library.mjs';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, classes, value) => {
@@ -79,8 +82,8 @@ const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
 const showLandingScores = initLanding(
   loadScore,
-  (id) => siteUrl('library', { score: id }),
-  (id) => siteUrl('library', { archive: id }),
+  (id) => siteUrl('studio', { score: id }),
+  (id) => siteUrl('studio', { archive: id }),
 );
 
 function draftRoute(draft) {
@@ -140,17 +143,20 @@ function libraryLink(title, detail, href, icon, current = false) {
 
 function updatePersonalLibrary() {
   const bookmarks = new Set(bookmarkedScores());
-  const scores = catalog.filter((score) => bookmarks.has(score.id)).map((score) => {
-    const row = libraryLink(score.title, labelFor(score), siteUrl('library', { score: score.id }), 'bookmark');
-    const link = row.firstElementChild;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    return row;
-  });
+  const scores = catalog.filter((score) => bookmarks.has(score.id)).map((score) => libraryLink(
+    score.title, labelFor(score), siteUrl('studio', { score: score.id }), 'bookmark',
+    state.mode === 'studio' && !state.archiveDetail && state.studioOrigin?.id === score.id,
+  ));
   if (!scores.length) scores.push(h('li', 'result-empty', 'Bookmark a catalog score to save it here.'));
   $('bookmarkedScores').replaceChildren(...scores);
+  const archives = savedArchiveRecords().map((record) => libraryLink(
+    record.title, labelFor(record) || 'Catalog record', siteUrl('studio', { archive: record.id }), 'library',
+    state.mode === 'studio' && state.archiveDetail?.id === record.id,
+  ));
+  $('savedArchivesSection').hidden = !archives.length;
+  $('savedArchives').replaceChildren(...archives);
   const drafts = savedDrafts().map((draft) => libraryLink(draftTitle(draft.abc) || draft.name || 'Untitled draft',
-    null, siteUrl('studio', draftRoute(draft)), 'code', draft.id === state.studioDraft?.id));
+    null, siteUrl('studio', draftRoute(draft)), 'code', !state.archiveDetail && draft.id === state.studioDraft?.id));
   if (!drafts.length) drafts.push(h('li', 'result-empty', 'Edited and imported ABC drafts appear here.'));
   $('savedDrafts').replaceChildren(...drafts);
 }
@@ -342,18 +348,16 @@ function context() {
   markAnnotations(currentMeasure());
 }
 
-function showArchive(item, updateUrl = false) {
-  clearTimeout(pendingDraft);
-  renderToken++;
-  resetScore();
-  state.archiveDetail = item;
-  setMode('library');
+function renderArchiveDetail(item, inStudio = false) {
   $('scoreToolbar').hidden = true;
   $('stage').hidden = true;
   $('archiveDetail').hidden = false;
-  mainHeading({ ...item, collection: 'Private archive', instrument: item.instruments });
+  mainHeading({ ...item, collection: inStudio ? 'Studio · Saved archive' : 'Private archive', instrument: item.instruments });
   const root = $('archiveDetail');
-  root.replaceChildren(h('h2', '', 'Archive metadata'), h('p', '', 'This record is available for discovery. Check the original source and its edition before using the score.'));
+  const note = inStudio
+    ? 'Saved to your library for discovery. Check the original source and its edition before using the score. Archive records are metadata-only until an ABC or reviewed score is available.'
+    : 'This record is available for discovery. Check the original source and its edition before using the score.';
+  root.replaceChildren(h('h2', '', 'Archive metadata'), h('p', '', note));
   const details = h('dl');
   for (const [label, value] of [
     ['Title', item.title], ['Movement', item.movement_title], ['Composer', item.composer], ['Arranger', item.arranger],
@@ -364,9 +368,51 @@ function showArchive(item, updateUrl = false) {
     if (value) details.append(h('dt', '', label), h('dd', '', value));
   }
   root.append(details);
+  if (inStudio) {
+    const actions = h('div', 'archive-detail-actions');
+    const draftButton = h('button', 'button primary', 'New ABC draft');
+    setIcon(draftButton, 'plus');
+    draftButton.addEventListener('click', () => editDraft(newDraft()));
+    const removeButton = h('button', 'button', 'Remove from library');
+    removeButton.addEventListener('click', () => {
+      removeArchiveRecord(item.id);
+      toast('Removed from library.');
+      const next = savedDrafts()[0] ?? newDraft();
+      openStudio(next, catalog.find((entry) => entry.id === next.score) ?? null);
+      writeLocation('studio', next.score || next.updated ? draftRoute(next) : {}, true);
+    });
+    actions.append(draftButton, removeButton);
+    root.append(actions);
+  }
+}
+
+function showArchive(item, updateUrl = false) {
+  clearTimeout(pendingDraft);
+  renderToken++;
+  resetScore();
+  state.archiveDetail = item;
+  setMode('library');
+  renderArchiveDetail(item, false);
   context();
   updateResults();
   if (updateUrl) writeLocation('library', { archive: item.id });
+}
+
+function openStudioArchive(item) {
+  clearTimeout(pendingDraft);
+  renderToken++;
+  resetScore();
+  state.studioDraft = null;
+  state.studioOrigin = null;
+  state.archiveDetail = item;
+  setMode('studio');
+  $('studyPanel').hidden = false;
+  $('editorPanel').hidden = true;
+  $('headerImport').hidden = true;
+  $('archiveAttribution').hidden = state.archive?.source !== 'pdmx';
+  renderArchiveDetail(item, true);
+  context();
+  updatePersonalLibrary();
 }
 
 function writeLocation(page, params, replace = false) {
@@ -887,10 +933,48 @@ async function openLocation() {
     await loadCatalog();
     if (token !== locationToken) return;
     if (page === 'studio') {
+      if (archive) {
+        let record = null;
+        let message = 'Archive is temporarily unavailable.';
+        try {
+          const response = await getResource('/api/archive/' + encodeURIComponent(archive));
+          if (token !== locationToken) return;
+          if (response.ok) {
+            const data = await response.json();
+            if (token !== locationToken) return;
+            if (data.info) state.archive = data.info;
+            record = data.result ?? null;
+            if (!record) message = 'Archive record not found.';
+          } else if (response.status === 404) {
+            message = 'Archive record not found.';
+          }
+        } catch {
+          if (token !== locationToken) return;
+        }
+        if (record) {
+          saveArchiveRecord(record);
+          openStudioArchive(record);
+          return;
+        }
+        const local = findArchiveRecord(archive);
+        if (local) {
+          openStudioArchive(local);
+          return;
+        }
+        openStudio(newDraft());
+        writeLocation('studio', {}, true);
+        toast(message);
+        return;
+      }
       const saved = draft ? findDraft(draft) : score ? findDraft(`score-${score}`) : savedDrafts()[0];
       const origin = catalog.find((item) => item.id === (saved?.score ?? score));
-      const editionDraft = !saved && origin ? { ...newDraft({ score: origin.id }), abc: await loadScore(origin.id) } : null;
-      if (token !== locationToken) return;
+      let editionDraft = null;
+      if (!saved && origin) {
+        editionDraft = { ...newDraft({ score: origin.id, name: origin.title }), abc: await loadScore(origin.id), updated: Date.now() };
+        if (token !== locationToken) return;
+        saveDraft(editionDraft);
+      }
+      if (score && origin) setBookmarked(origin.id, true);
       openStudio(saved ?? editionDraft ?? newDraft(), origin);
       if (draft && !saved && !editionDraft) {
         $('draftStorageStatus').textContent = 'This draft is available in the browser where it was saved.';

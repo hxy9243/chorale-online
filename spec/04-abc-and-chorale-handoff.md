@@ -1,6 +1,6 @@
 # 04 · ABC editing and Chorale handoff
 
-Studio saves ABC drafts in the current browser and provides a live score preview. Opening an ABC file creates a draft. Pasting or editing ABC updates the current draft. Converting runs the same abc-utils converter family used by Chorale, then validates the XML. ABC is the editing input. Uncompressed MusicXML is the interchange output.
+Studio saves ABC drafts and imported sheets in the current browser and provides a live score preview. Clicking a score on the landing page navigates to `/studio`, imports it into My library, and opens it immediately: reviewed editions (`/studio?score=<id>`) are bookmarked and saved as an editable ABC draft (preserving existing edits on revisit), while archive records (`/studio?archive=<id>`) save their discovery metadata to My library and open in Studio without fabricating ABC notation. Opening an ABC file creates a draft. Pasting or editing ABC updates the current draft. Converting runs the same abc-utils converter family used by Chorale, then validates the XML. ABC is the editing input. Uncompressed MusicXML is the interchange output.
 
 | Path | Status |
 | --- | --- |

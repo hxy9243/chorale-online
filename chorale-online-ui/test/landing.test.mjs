@@ -128,17 +128,17 @@ test('landing renders archive cards with PDMX attribution, disables shuffle in f
   try {
     const show = initLanding(
       (id) => { scoreLoads.push(id); return Promise.resolve('X:1\nK:C\nC'); },
-      (id) => `/?score=${id}`,
-      (id) => `/?archive=${id}`,
+      (id) => `/studio?score=${id}`,
+      (id) => `/studio?archive=${id}`,
     );
     show();
     await flush();
 
-    // Archive card never loads ABC score, links to ?archive=, keeps thumbnail accessible, and formats work_number without opus.
+    // Archive card never loads ABC score, links to /studio?archive=, keeps thumbnail accessible, and formats work_number without opus.
     assert.deepEqual(scoreLoads, []);
     assert.equal(els.landingAttribution.hidden, false);
     const card = els.landingScores.children[0];
-    assert.equal(card.slots.a.href, '/?archive=a1');
+    assert.equal(card.slots.a.href, '/studio?archive=a1');
     assert.equal(card.slots['.score-thumbnail'].getAttribute('aria-hidden'), null);
     const thumbWrap = card.slots['.score-thumbnail'].children[0];
     assert.equal(thumbWrap.children[0].textContent, 'Archive · Classical · 1808');

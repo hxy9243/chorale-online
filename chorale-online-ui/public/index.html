@@ -66,16 +66,15 @@
   </main>
   <template id="scoreCard">
     <li>
-      <a class="score-card" target="_blank" rel="noopener">
+      <a class="score-card">
         <div class="score-thumbnail"></div>
         <div class="score-card-details">
           <div class="score-card-copy">
             <h3 class="score-card-title"></h3>
             <p class="score-card-composer"></p>
           </div>
-          <span class="score-card-open" aria-hidden="true">↗</span>
+          <span class="score-card-open" aria-hidden="true">→</span>
         </div>
-        <span class="sr-only"> (opens in a new tab)</span>
       </a>
     </li>
   </template>
@@ -86,6 +85,10 @@
         <section aria-labelledby="bookmarksTitle">
           <h3 id="bookmarksTitle">Bookmarked scores</h3>
           <ul id="bookmarkedScores" class="results"></ul>
+        </section>
+        <section id="savedArchivesSection" aria-labelledby="savedArchivesTitle" hidden>
+          <h3 id="savedArchivesTitle">Saved archive</h3>
+          <ul id="savedArchives" class="results"></ul>
         </section>
         <section aria-labelledby="draftsTitle">
           <h3 id="draftsTitle">ABC drafts</h3>

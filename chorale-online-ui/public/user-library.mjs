@@ -1,5 +1,6 @@
 const draftPrefix = 'chorale-online.draft.';
 const bookmarkPrefix = 'chorale-online.bookmark.';
+const archivePrefix = 'chorale-online.archive.';
 
 function keysWithPrefix(prefix) {
   try { return Object.keys(localStorage).filter((key) => key.startsWith(prefix)); }
@@ -38,6 +39,36 @@ export function newDraft({ score = null, name = '' } = {}) {
 export function saveDraft(draft) {
   try {
     localStorage.setItem(draftPrefix + draft.id, JSON.stringify(draft));
+    return true;
+  } catch { return false; }
+}
+
+export function findArchiveRecord(id) {
+  if (!id) return null;
+  try {
+    const record = JSON.parse(localStorage.getItem(archivePrefix + id));
+    return record?.id === id && typeof record.title === 'string' ? record : null;
+  } catch { return null; }
+}
+
+export function savedArchiveRecords() {
+  return keysWithPrefix(archivePrefix).map((key) => findArchiveRecord(key.slice(archivePrefix.length)))
+    .filter(Boolean).sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+}
+
+export function saveArchiveRecord(record) {
+  if (!record?.id) return false;
+  try {
+    const entry = { ...record, savedAt: Date.now() };
+    localStorage.setItem(archivePrefix + record.id, JSON.stringify(entry));
+    return true;
+  } catch { return false; }
+}
+
+export function removeArchiveRecord(id) {
+  if (!id) return false;
+  try {
+    localStorage.removeItem(archivePrefix + id);
     return true;
   } catch { return false; }
 }

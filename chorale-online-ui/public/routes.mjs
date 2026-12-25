@@ -15,7 +15,9 @@ export function readRoute(url, standalone = false) {
   const score = url.searchParams.get('score');
   const archive = url.searchParams.get('archive');
   if (path === 'about' || (standalone && view === 'about')) return { page: 'about', score: null };
-  if (path === 'studio' || view === 'abc') return { page: 'studio', score, draft: url.searchParams.get('draft') };
+  if (path === 'studio' || view === 'abc') {
+    return { page: 'studio', score, draft: url.searchParams.get('draft'), ...(archive ? { archive } : {}) };
+  }
   return { page: url.searchParams.has('score') || url.searchParams.has('archive') || view === 'library' ? 'library' : 'landing', score, archive };
 }
 

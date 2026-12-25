@@ -25,6 +25,13 @@ test('site paths and reader links survive direct navigation', () => {
   // score takes precedence when both score and archive are passed.
   const both = routeUrl(base, 'library', { score: 'bach-bwv846', archive: 'abc123' });
   assert.equal(both.search, '?score=bach-bwv846');
+  const studioScore = routeUrl(base, 'studio', { score: 'bach-bwv846' });
+  assert.equal(studioScore.pathname + studioScore.search, '/studio?score=bach-bwv846');
+  assert.equal(readRoute(studioScore).page, 'studio');
+  assert.equal(readRoute(studioScore).score, 'bach-bwv846');
+  const studioArchive = routeUrl(base, 'studio', { archive: 'abc123' });
+  assert.equal(studioArchive.pathname + studioArchive.search, '/studio?archive=abc123');
+  assert.deepEqual(readRoute(studioArchive), { page: 'studio', score: null, draft: null, archive: 'abc123' });
 });
 
 test('standalone routes stay inside the same HTML file', () => {

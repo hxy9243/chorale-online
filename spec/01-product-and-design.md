@@ -5,7 +5,7 @@ Build a standalone score library with a landing page, an About page, a reader, a
 ## Browse and study
 
 - Center the Chorale Online title above a catalog search. Offer a shuffled grid of reviewed excerpts with thumbnails rendered from their notation.
-- Search by work, composer, identifier, or instrument. Support accent-insensitive search. Open landing-page results in the reader in a new tab with a shareable score URL.
+- Search by work, composer, identifier, or instrument. Support accent-insensitive search. Clicking a landing-page score navigates to `/studio` (`/studio?score=<id>` for reviewed editions or `/studio?archive=<id>` for archive records), imports it into the browser's personal library, and opens it immediately.
 - Keep Chorale Online on the left of the header and center Studio and About. Give the landing page, Studio, and About their own paths.
 - Save bookmarked catalog scores and edited or imported ABC drafts in the current browser. Show both collections in Studio.
 - Put search and results on the left, the score on a warm white page in the center, and annotations or edition details in the right rail. Bring search and notes into the normal reading order on a narrow screen.
@@ -21,4 +21,4 @@ Build a standalone score library with a landing page, an About page, a reader, a
 
 ## Review
 
-Search for Bach on the home page and open the result in a new tab. Click the second annotation, switch to Piano, and play at 75%. Open the excerpt in Studio, try a local edit and export MusicXML. Search the optional archive by opus or creator and verify the results.
+Search for Bach on the home page and click a result to navigate to `/studio`. Verify the sheet is imported into My library and opened immediately. For a reviewed edition, switch to Piano and play at 75%, try a local edit, and export MusicXML. Search the optional archive by opus or creator and verify the results.

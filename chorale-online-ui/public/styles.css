@@ -197,6 +197,7 @@ progress{margin-top:12px;width:100%;accent-color:var(--accent)}
 .archive-detail{background:var(--wing);border:1px solid var(--control);border-radius:8px;padding:18px;margin-top:20px}
 .archive-detail h2{font:26px var(--serif)}
 .archive-detail p{color:var(--muted);margin-top:8px;max-width:65ch}
+.archive-detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--rule)}
 .toast{position:fixed;z-index:8;bottom:calc(var(--dock) + 10px);left:50%;transform:translateX(-50%);background:#28231e;border:1px solid var(--control);padding:9px 12px;border-radius:7px;max-width:85vw}
 .mobile{display:none}
 @media(min-width:1500px){:root{--left:290px;--right:315px}.left,.right{padding-inline:22px}}
