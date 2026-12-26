@@ -9,7 +9,7 @@ export function recordingType() {
 
 async function imageFromScore(svg, signal) {
   const clone = svg.cloneNode(true);
-  clone.querySelectorAll('.score-cursor,.measure-selected').forEach((node) => node.remove());
+  clone.querySelectorAll('.score-cursor,.measure-selected,.abcjs-measure-hit-area').forEach((node) => node.remove());
   clone.querySelectorAll('.score-active').forEach((node) => node.classList.remove('score-active'));
   const box = svg.viewBox.baseVal;
   clone.setAttribute('width', box.width || svg.getBoundingClientRect().width);

@@ -285,13 +285,10 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     for (const row of rows) {
       const isMatch = row.querySelector('a') && row.textContent.toLocaleLowerCase().includes(query);
       row.hidden = Boolean(query) && !isMatch;
+      row.classList.toggle('is-reorderable', !query && rows.filter((item) => item.querySelector('a')).length >= 2);
       if (isMatch) matches++;
     }
     $('studioNoFiles').hidden = !query || matches > 0;
-    for (const section of $('personalLibrary').querySelectorAll('section')) {
-      if (section.id !== 'savedArchivesSection') continue;
-      section.hidden = !section.querySelector('li:not([hidden])');
-    }
   }
 
   function syncHistory() {
