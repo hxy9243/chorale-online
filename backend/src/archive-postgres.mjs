@@ -12,7 +12,8 @@ const scoreColumns = `
 const searchSql = `
   WITH matching AS MATERIALIZED (
     SELECT id, document, document_length
-    FROM archive_score WHERE document @@ to_tsquery('simple', $1)
+    FROM archive_score
+    WHERE document @@ to_tsquery('simple', $1) AND license_conflict <> 'true'
   ), ranked AS (
     SELECT matching.id, sum(
       ln(1.0 + (info.count - stats.document_count + 0.5) / (stats.document_count + 0.5))
@@ -44,24 +45,26 @@ const hasRowNumSql = `
 const byRowNumsSql = `
   SELECT ${scoreColumns}
   FROM archive_score score
-  WHERE score.row_num = ANY ($1::integer[])
+  WHERE score.row_num = ANY ($1::integer[]) AND score.license_conflict <> 'true'
 `;
 const sampleSql = `
   SELECT ${scoreColumns}
   FROM archive_score score TABLESAMPLE SYSTEM ($2)
+  WHERE score.license_conflict <> 'true'
   ORDER BY random()
   LIMIT $1
 `;
 const randomSql = `
   SELECT ${scoreColumns}
   FROM archive_score score
+  WHERE score.license_conflict <> 'true'
   ORDER BY random()
   LIMIT $1
 `;
 const byIdSql = `
   SELECT ${scoreColumns}
   FROM archive_score score
-  WHERE score.id = $1
+  WHERE score.id = $1 AND score.license_conflict <> 'true'
 `;
 
 function sampleIndices(total, count) {
@@ -173,7 +176,10 @@ export function postgresArchive(pool) {
       if (!id) return null;
       try {
         const { rows: [row] } = await pool.query(
-          'SELECT mxl, abc FROM archive_score_file WHERE id = $1',
+          `SELECT file.mxl, file.abc
+           FROM archive_score_file file
+           JOIN archive_score score ON score.id = file.id
+           WHERE file.id = $1 AND score.license_conflict = 'false'`,
           [id],
         );
         return row ?? null;

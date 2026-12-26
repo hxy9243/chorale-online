@@ -42,7 +42,7 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
 
     const archive = postgresArchive(pool);
     const options = { path: scores, source: 'openmusic', enrichmentPath: enrichment };
-    assert.deepEqual(await importArchive(client, options), { source: 'openmusic', count: 31 });
+    assert.deepEqual(await importArchive(client, options), { source: 'openmusic', count: 31, skippedConflicts: 0 });
     const fallback = await archive.find('chopin E maj op9no2', 1);
     assert.equal(fallback.matches, 1);
     assert.equal(fallback.keyFallback, true);
@@ -72,10 +72,41 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     assert.equal(fetched.result.composer, 'Frédéric Chopin');
     assert.equal((await archive.get('missing-id')).result, null);
 
+    // Verify license_conflict filtering and archive_score_file preservation across metadata re-imports.
+    const conflictScores = join(path, 'conflicts.csv');
+    await writeFile(conflictScores, 'sheet_key,path,title,composer,keys,instruments,license_conflict,license\n' + [
+      'clean1,local,Clean Prelude,Bach,C,Piano,false,CC0 1.0',
+      'bad1,local,Conflict Prelude,Bach,C,Piano,true,PDMX conflict',
+      'unk1,local,Unknown Prelude,Bach,C,Piano,unknown,',
+    ].join('\n'));
+    assert.deepEqual(await importArchive(client, { path: conflictScores, source: 'pdmx' }), {
+      source: 'pdmx', count: 2, skippedConflicts: 1,
+    });
+    const cleanRow = (await archive.find('Clean Prelude', 1)).results[0];
+    const unkRow = (await archive.find('Unknown Prelude', 1)).results[0];
+    assert.equal((await archive.find('Conflict Prelude', 1)).matches, 0);
+    await client.query('INSERT INTO archive_score_file (id, mxl, abc) VALUES ($1, $2, $3)', [cleanRow.id, Buffer.from('mxl'), 'X:1\nK:C\nC']);
+    await client.query('INSERT INTO archive_score_file (id, mxl, abc) VALUES ($1, $2, $3)', [unkRow.id, Buffer.from('mxl'), 'X:1\nK:C\nD']);
+    assert.ok(await archive.getFile(cleanRow.id));
+    assert.equal(await archive.getFile(unkRow.id), null);
+
+    // Re-importing without --replace-files preserves matching archive_score_file rows.
+    assert.deepEqual(await importArchive(client, { path: conflictScores, source: 'pdmx' }), {
+      source: 'pdmx', count: 2, skippedConflicts: 1,
+    });
+    assert.equal((await client.query('SELECT count(*)::int AS n FROM archive_score_file')).rows[0].n, 2);
+
+    // Defensive read filtering excludes rows even if marked 'true' directly in SQL.
+    await client.query("UPDATE archive_score SET license_conflict = 'true' WHERE id = $1", [cleanRow.id]);
+    assert.equal((await archive.get(cleanRow.id)).result, null);
+    assert.equal(await archive.getFile(cleanRow.id), null);
+    assert.equal((await archive.find('Clean Prelude', 1)).matches, 0);
+
     // Confirm TABLESAMPLE fallback works on legacy schemas without row_num and >1000 rows.
     const bulkRows = Array.from({ length: 1_050 }, (_, index) => `row${index},local,Etude ${index},Chopin,C,Piano`);
     await writeFile(scores, header + bulkRows.join('\n'));
-    assert.deepEqual(await importArchive(client, options), { source: 'openmusic', count: 1_050 });
+    assert.deepEqual(await importArchive(client, { ...options, replaceFiles: true }), { source: 'openmusic', count: 1_050, skippedConflicts: 0 });
+    assert.equal((await client.query('SELECT count(*)::int AS n FROM archive_score_file')).rows[0].n, 0);
     const rowNumStats = await client.query('SELECT min(row_num)::int AS lo, max(row_num)::int AS hi, count(*)::int AS n FROM archive_score');
     assert.deepEqual(rowNumStats.rows[0], { lo: 1, hi: 1_050, n: 1_050 });
     const indexedSample = await archive.random(8);
