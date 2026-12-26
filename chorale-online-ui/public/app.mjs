@@ -1,6 +1,7 @@
 import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from './music.mjs';
 import { exportMusicXml } from './musicxml.mjs';
 import {
+  computeScoreMeasureMapping,
   extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
   parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
   updateAbcHeaderMetadata,
@@ -12,6 +13,7 @@ import { initLanding } from './landing.mjs';
 import { initStudio } from './studio.mjs';
 import { contextPoint, createStudioContextMenu, isContextKey } from './studio-menu.mjs';
 import { createPlaybackFollow } from './vendor/chorale-workspace/workspace.mjs';
+import { createMeasureHighlights } from './score-highlight.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
 import {
   bookmarkedScores, findArchiveRecord, findDraft, migrateTabDrafts, newDraft,
@@ -87,6 +89,7 @@ const state = {
 let audio;
 let player;
 let waterfall;
+let renderHighlights;
 let playToken = 0;
 let renderToken = 0;
 let archiveToken = 0;
@@ -592,6 +595,7 @@ function resetScore() {
   state.currentMeasure = -1;
   state.activeNotes = [];
   state.systems.clear();
+  renderHighlights = null;
   state.loop = null;
   sheetFollow.reset();
   waterfall = null;
@@ -636,6 +640,10 @@ function drawScore(raw) {
     return false;
   }
   timeline.lastMeasure = timeline.events.reduce((last, event) => Math.max(last, (event.measureNumber ?? 0) + 1), 1);
+  let measureMapping;
+  try { measureMapping = computeScoreMeasureMapping(tune); }
+  catch { /* Playback can still highlight the rendered bar directly. */ }
+  renderHighlights = createMeasureHighlights(notation, measureMapping);
   for (const event of timeline.events) {
     const svg = eventSvg(event);
     if (!svg || !Number.isFinite(event.left)) continue;
@@ -754,32 +762,21 @@ function playMeasure(measure, start, looping = false) {
   togglePlayback();
 }
 
-function paintScore(event, measure) {
-  notation.querySelectorAll('.score-cursor,.measure-selected').forEach((node) => node.remove());
+function paintScore(event) {
+  notation.querySelectorAll('.score-cursor').forEach((node) => node.remove());
   for (const node of state.activeNotes) node.classList?.remove('score-active');
   state.activeNotes = event?.elements?.flat().filter(Boolean) ?? [];
-  const start = state.timeline?.measures.find((item) => item.measureNumber + 1 === measure && item.line === event?.line);
-  const end = state.timeline?.events.find((item) => item.measureNumber + 1 > measure && item.line === event?.line && item.time > state.position);
+  const fragments = renderHighlights?.(event);
   const svg = eventSvg(event);
   if (!svg || event?.left == null) return;
-  const top = event.top ?? 20;
-  const height = event.height ?? 54;
-  if (start?.left != null) {
-    const overlay = document.createElementNS(svg.namespaceURI, 'rect');
-    overlay.setAttribute('class', 'measure-selected');
-    overlay.setAttribute('x', Math.max(0, start.left - 7));
-    overlay.setAttribute('y', Math.max(0, top - 5));
-    const edge = (svg.viewBox.baseVal.width || 690) - 4;
-    overlay.setAttribute('width', Math.max(8, (end?.left ?? edge) - start.left));
-    overlay.setAttribute('height', height + 10);
-    overlay.setAttribute('rx', 3);
-    svg.prepend(overlay);
-  }
   if (player?.running) {
+    const bounds = fragments?.find((fragment) => fragment.svg === svg)?.bounds;
+    const top = bounds?.y ?? event.top ?? 20;
+    const height = bounds?.height ?? event.height ?? 54;
     for (const node of state.activeNotes) node.classList?.add('score-active');
     const line = document.createElementNS(svg.namespaceURI, 'line');
     line.setAttribute('class', 'score-cursor');
-    for (const [key, value] of Object.entries({ x1: event.left - 4, x2: event.left - 4, y1: top - 4, y2: top + height + 3 })) {
+    for (const [key, value] of Object.entries({ x1: event.left - 4, x2: event.left - 4, y1: top, y2: top + height })) {
       line.setAttribute(key, value);
     }
     svg.append(line);
@@ -822,6 +819,11 @@ function paintWaterfall() {
 }
 
 new ResizeObserver(paintWaterfall).observe($('pianoStage'));
+new ResizeObserver(() => {
+  if (state.currentEvent >= 0 && !$('sheetPane').hidden && state.timeline) {
+    paintScore(state.timeline.events[state.currentEvent]);
+  }
+}).observe($('sheetViewport'));
 
 function updateFrame() {
   if (state.timeline && player) state.position = player.time;
@@ -840,7 +842,7 @@ function updateFrame() {
     markAnnotations(measure);
   }
   if (eventIndex !== state.currentEvent || state.wasPlaying !== !!player?.running) {
-    paintScore(state.timeline.events[eventIndex], measure);
+    paintScore(state.timeline.events[eventIndex]);
     state.currentEvent = eventIndex;
     state.wasPlaying = !!player?.running;
   }

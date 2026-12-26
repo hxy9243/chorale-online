@@ -9,7 +9,7 @@ if (!['score', 'workspace'].includes(kind) || !archive) {
 const read = (entry) => execFileSync('tar', ['-xOf', resolve(archive), 'package/' + entry]);
 const manifest = JSON.parse(read('package.json'));
 if (manifest.name !== '@chorale/' + kind) throw new Error('Expected an @chorale/' + kind + ' package archive.');
-const workspaceFiles = ['workspace.mjs', 'scroll.mjs', 'workspace.css', 'LICENSE.txt'];
+const workspaceFiles = ['workspace.mjs', 'scroll.mjs', 'pane-drag.mjs', 'workspace.css', 'LICENSE.txt'];
 const assets = kind === 'workspace'
   ? Object.fromEntries(workspaceFiles.map((file) => ['chorale-workspace/' + file, read(file === 'LICENSE.txt' ? 'LICENSE' : file)]))
   : {

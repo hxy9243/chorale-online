@@ -2,9 +2,9 @@ import {
   buildScoreTiming, createVoiceResolver, parseAbcHeaderMetadata, prepareAbcWithMap,
   updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './vendor/chorale-score.mjs';
-import { beginPanelResize } from './vendor/chorale-workspace/workspace.mjs';
+import { attachSheetWheelZoom, beginPanelResize, clampSheetZoom } from './vendor/chorale-workspace/workspace.mjs';
 import { contextPoint, isContextKey } from './studio-menu.mjs';
-import { createStudioPaneGrid } from './studio-panes.mjs';
+import { createStudioPaneGrid, createStudioTabDrag } from './studio-panes.mjs';
 
 const storageKey = 'chorale-online.studio.workspace';
 const paneNames = ['sheet', 'editor', 'waterfall'];
@@ -95,6 +95,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   let selectedMeasure = null;
   let activeMetadataField;
   let zoom = 100;
+  let detachWheelZoom;
   let draftId;
   let revisions = [];
   let revision = 0;
@@ -102,7 +103,13 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     layout.sizes[key] = sizes;
     saveLayout();
   });
-  grid.narrow.addEventListener('change', syncPanes);
+  const drag = createStudioTabDrag(stage, $('studioPaneSnap'), () => active && !archive ? layout.panes.length : 0,
+    () => layout.order, (arrangement) => {
+      layout.layout = arrangement.layout;
+      layout.order = arrangement.order;
+      syncPanes();
+      saveLayout();
+    });
 
   function saveLayout() {
     try { localStorage.setItem(storageKey, JSON.stringify(layout)); } catch { /* Storage is optional. */ }
@@ -133,6 +140,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   }
 
   function syncPanes() {
+    drag.cancel();
     if (!active) return;
     const visible = layout.order.filter((pane) => layout.panes.includes(pane));
     for (const [name, pane] of Object.entries(paneElements)) {
@@ -300,7 +308,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     measurePage = 0;
     selectedMeasure = null;
     $('sheetViewport').scrollTop = 0;
-    $('sheetViewport').scrollLeft = 0;
+    $('studioPaperTrack').scrollLeft = 0;
     $('studioPlaybackSelection').textContent = 'No selection';
     syncHistory();
   }
@@ -328,7 +336,9 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     $('studioDownloadVideo').hidden = !enabled;
     $('sheetViewport').classList.toggle('chorale-sheet-scroll', enabled);
     $('sheetViewport').tabIndex = enabled ? 0 : -1;
+    $('studioPaperTrack').tabIndex = enabled && zoom > 100 ? 0 : -1;
     if (enabled) {
+      detachWheelZoom ??= attachSheetWheelZoom($('sheetViewport'), (steps) => setZoom(zoom + steps * 10));
       $('main').append($('dock'));
       documentRoot.dataset.theme = 'recital';
       documentRoot.dataset.hall = layout.hall;
@@ -336,6 +346,9 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
       syncRail();
       syncPanes();
     } else {
+      detachWheelZoom?.();
+      detachWheelZoom = undefined;
+      drag.cancel();
       grid.reset();
       $('workspace').after($('dock'));
       $('workspaceSidebar').hidden = false;
@@ -358,11 +371,20 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   }
 
   function setZoom(next) {
-    zoom = Math.max(60, Math.min(160, next));
+    const viewport = $('sheetViewport');
+    const track = $('studioPaperTrack');
+    const previous = zoom;
+    const heightOffset = viewport.getBoundingClientRect().top + viewport.clientHeight / 2 - $('paper').getBoundingClientRect().top;
+    const horizontalCenter = (track.scrollLeft + track.clientWidth / 2) / Math.max(1, track.scrollWidth);
+    zoom = clampSheetZoom(next);
     $('studioZoomValue').textContent = `${zoom}%`;
-    $('sheetViewport').style.setProperty('--studio-sheet-width', `${zoom}%`);
-    $('studioZoomOut').disabled = zoom <= 60;
-    $('studioZoomIn').disabled = zoom >= 160;
+    track.style.setProperty('--studio-paper-zoom', zoom / 100);
+    track.toggleAttribute('data-zoom-overflow', zoom > 100);
+    track.tabIndex = zoom > 100 ? 0 : -1;
+    if (viewport.scrollTop > 0) viewport.scrollTop += heightOffset * (zoom / previous - 1);
+    track.scrollLeft = track.scrollWidth * horizontalCenter - track.clientWidth / 2;
+    $('studioZoomOut').disabled = zoom === clampSheetZoom(zoom - 10);
+    $('studioZoomIn').disabled = zoom === clampSheetZoom(zoom + 10);
   }
 
   function renderPosition(measure, total, elapsed, duration) {
@@ -474,26 +496,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     }
     tab.addEventListener('contextmenu', openTabMenu);
     tab.addEventListener('keydown', (event) => { if (isContextKey(event)) openTabMenu(event); });
-    tab.draggable = true;
-    tab.addEventListener('dragstart', (event) => {
-      event.dataTransfer.setData('application/x-chorale-pane', name);
-      event.dataTransfer.effectAllowed = 'move';
-    });
-    pane.addEventListener('dragover', (event) => {
-      if (event.dataTransfer.types.includes('application/x-chorale-pane')) event.preventDefault();
-    });
-    pane.addEventListener('drop', (event) => {
-      const dragged = event.dataTransfer.getData('application/x-chorale-pane');
-      if (!paneNames.includes(dragged) || dragged === name) return;
-      event.preventDefault();
-      const order = [...layout.order];
-      const from = order.indexOf(dragged);
-      const to = order.indexOf(name);
-      [order[from], order[to]] = [order[to], order[from]];
-      layout.order = order;
-      syncPanes();
-      saveLayout();
-    });
+    tab.addEventListener('pointerdown', (event) => drag.begin(event, tab, name));
   }
 
   for (const [index, tab] of sourceTabs.entries()) {
@@ -509,6 +512,11 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   $('studioZoomOut').addEventListener('click', () => setZoom(zoom - 10));
   $('studioZoomIn').addEventListener('click', () => setZoom(zoom + 10));
   $('studioZoomFit').addEventListener('click', () => setZoom(100));
+  $('sheetViewport').addEventListener('keydown', (event) => {
+    if (!active || !(event.ctrlKey || event.metaKey) || !['+', '=', '-', '0'].includes(event.key)) return;
+    event.preventDefault();
+    setZoom(event.key === '0' ? 100 : zoom + (event.key === '-' ? -10 : 10));
+  });
 
   $('studioHistory').addEventListener('click', () => {
     const entries = $('studioHistoryEntries');

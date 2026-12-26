@@ -185,19 +185,21 @@
             <div class="sheet-pane-content">
               <div id="sheetViewport" class="sheet-viewport" aria-label="Sheet music">
                 <div class="sheet-scene">
-                  <div id="paper" class="paper">
-                    <div id="scoreEdition" class="paper-caption"></div>
-                    <header id="studioSheetHeading" class="studio-sheet-heading" hidden>
-                      <h1><button id="studioPaperTitle" type="button" data-metadata="title">Untitled score</button></h1>
-                      <div class="studio-composer"><button id="studioComposer" type="button" data-metadata="composer"></button></div>
-                      <div class="studio-metadata" aria-label="Score metadata">
-                        <button type="button" data-metadata="key"><span>Key</span> <strong id="studioSheetKey">C</strong></button>
-                        <button type="button" data-metadata="meter"><span>Meter</span> <strong id="studioSheetMeter">4/4</strong></button>
-                        <button type="button" data-metadata="tempo"><span>Tempo</span> <strong id="studioSheetTempo">♩ = 120</strong></button>
-                      </div>
-                    </header>
-                    <div id="notation"></div>
-                    <div id="paperFoot" class="paper-foot"></div>
+                  <div id="studioPaperTrack" class="studio-paper-track">
+                    <div id="paper" class="paper">
+                      <div id="scoreEdition" class="paper-caption"></div>
+                      <header id="studioSheetHeading" class="studio-sheet-heading" hidden>
+                        <h1><button id="studioPaperTitle" type="button" data-metadata="title">Untitled score</button></h1>
+                        <div class="studio-composer"><button id="studioComposer" type="button" data-metadata="composer"></button></div>
+                        <div class="studio-metadata" aria-label="Score metadata">
+                          <button type="button" data-metadata="key"><span>Key</span> <strong id="studioSheetKey">C</strong></button>
+                          <button type="button" data-metadata="meter"><span>Meter</span> <strong id="studioSheetMeter">4/4</strong></button>
+                          <button type="button" data-metadata="tempo"><span>Tempo</span> <strong id="studioSheetTempo">♩ = 120</strong></button>
+                        </div>
+                      </header>
+                      <div id="notation"></div>
+                      <div id="paperFoot" class="paper-foot"></div>
+                    </div>
                   </div>
                   <aside id="studioAnnotations" class="studio-annotations" aria-label="Study notes" hidden></aside>
                 </div>
@@ -245,6 +247,7 @@
           <div id="studioEmptyPanes" class="studio-empty-panes" hidden><p>Open a pane to view the score.</p></div>
           <button id="studioPaneLauncher" class="studio-pane-launcher" type="button" data-icon="plus" popovertarget="studioPaneMenu" aria-label="Open pane" title="Open pane" hidden></button>
         </section>
+        <div id="studioPaneSnap" class="pane-snap-overlay" aria-hidden="true" hidden></div>
         <section id="archiveDetail" class="archive-detail" hidden aria-label="Archive record"></section>
       </div>
     </main>

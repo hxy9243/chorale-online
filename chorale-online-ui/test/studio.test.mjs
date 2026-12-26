@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { measureSource } from '../public/studio.mjs';
+import { clipHighlight } from '../public/score-highlight.mjs';
 
 const sandbox = { console };
 const abcjsSource = readFileSync(new URL('../public/vendor/abcjs.js', import.meta.url), 'utf8');
@@ -21,4 +22,12 @@ test('Studio maps pickup and named voices back to the editable ABC source', () =
   assert.match(abc.slice(pickup.start, pickup.end), /C\s*\|/);
   assert.match(abc.slice(bass.start, bass.end), /E4\s*\|/);
   assert.deepEqual([...model.measures[1].voices.keys()], ['R', 'L']);
+});
+
+test('measure highlights stay inside the view box of a later system', () => {
+  assert.deepEqual(clipHighlight({ x: -2, y: 168, width: 85, height: 185 },
+    { x: 0, y: 168, width: 650, height: 179 }),
+  { x: 0, y: 168, width: 83, height: 179 });
+  assert.equal(clipHighlight({ x: 8, y: 0, width: 50, height: 60 },
+    { x: 0, y: 168, width: 650, height: 179 }), null);
 });

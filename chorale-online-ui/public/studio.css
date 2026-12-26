@@ -180,6 +180,7 @@ body.studio{
 .studio-status::before{content:"";display:inline-block;width:5px;height:5px;margin-right:5px;border-radius:50%;background:currentColor}
 .studio-status.is-ready{color:var(--status-settled)}
 .studio .reader{
+  position:relative;
   display:flex;
   min-height:0;
   min-width:0;
@@ -188,6 +189,7 @@ body.studio{
   padding:8px 12px 0;
   overflow:hidden;
 }
+.studio .pane-snap-overlay{inset:8px 12px 0}
 .studio .stage{
   display:grid;
   width:100%;
@@ -250,17 +252,24 @@ body.studio{
   grid-template-columns:minmax(0,1fr);
   align-items:start;
   gap:8px;
-  width:var(--studio-sheet-width,100%);
+  width:100%;
   margin-inline:auto;
 }
 .studio .sheet-scene:has(.studio-annotations:not([hidden])){
   grid-template-columns:minmax(0,1fr) clamp(172px,21cqw,228px);
 }
 .studio .sheet-viewport:has(.studio-annotations:not([hidden])){padding-inline-end:12px}
+/* Give the paper a stable base width in its own track. Zoom changes the
+   scrollable paper geometry while the margin and workspace keep their sizes. */
+.studio .studio-paper-track{min-width:0;container-type:inline-size}
+.studio .studio-paper-track[data-zoom-overflow]{overflow-x:auto}
 .studio .paper{
+  width:100cqw;
   min-width:0;
   min-height:860px;
-  padding:clamp(18px,6cqw,64px);
+  margin-inline:auto;
+  zoom:var(--studio-paper-zoom,1);
+  padding:clamp(18px,8.2cqw,64px);
   border:0;
   border-radius:0;
   background:var(--surface-stage);
@@ -528,6 +537,7 @@ body.studio{
   .studio #studioRailResize{display:none}
   .studio .main{grid-template-rows:48px minmax(0,1fr) auto}
   .studio .reader{padding:4px 6px 0}
+  .studio .pane-snap-overlay{inset:4px 6px 0}
   .studio-status{display:none}
   .studio .sheet-viewport{padding:12px 9px 38px}
   .studio .paper{min-height:610px}

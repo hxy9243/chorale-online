@@ -22,6 +22,8 @@ Attach a closeable tab to each pane. The pane launcher offers rows, columns, and
 
 Sheet scrolls independently and follows the active system during playback. Manual scrolling pauses follow briefly. Drag the dividers to resize panes or focus a divider and use the arrow keys. Right-click a measure, file row, or pane tab to open its actions.
 
+Sheet zoom scales the paper and its notation within the Sheet pane. Study-note cards keep their own width and scale. Measure highlights use the full staff bounds of each rendered measure fragment and stay inside its SVG view box. Dragging a tab uses Chorale's four edge targets for two panes and corner, edge, and neutral-center targets for three panes. Release in a target to commit the layout. Escape and drops outside the workspace leave the layout unchanged.
+
 Center the playback capsule under the panes. Group play and stop, elapsed time and seek, the measure indicator, speed, and volume. Keep the current browser draft model, catalog links, and downloads available through the workspace.
 
 | Option | Decision |

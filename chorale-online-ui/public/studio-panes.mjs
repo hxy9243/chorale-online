@@ -1,4 +1,6 @@
-import { beginPanelResize } from './vendor/chorale-workspace/workspace.mjs';
+import {
+  beginPanelResize, createPaneTabDrag, paneLayoutAfterSnap, paneSnapLabel, PANE_SNAP_TARGETS, SPLIT_SNAP_GRID,
+} from './vendor/chorale-workspace/workspace.mjs';
 
 const dividerSize = 14;
 
@@ -28,8 +30,6 @@ function minimum(pane, axis) {
 }
 
 export function createStudioPaneGrid(stage, panes, saveSize) {
-  const view = stage.ownerDocument.defaultView;
-  const narrow = view.matchMedia('(max-width: 700px)');
   let dividers = [];
   let cancelResize;
 
@@ -48,7 +48,7 @@ export function createStudioPaneGrid(stage, panes, saveSize) {
 
   function render(names, preferredLayout, saved) {
     reset();
-    const layout = narrow.matches || names.length < 2 || (names.length < 3 && preferredLayout.startsWith('split'))
+    const layout = names.length < 2 || (names.length < 3 && preferredLayout.startsWith('split'))
       ? 'rows' : preferredLayout;
     const grid = paneGrid(names, layout);
     for (const [name, row, column] of grid.spots) {
@@ -131,5 +131,51 @@ export function createStudioPaneGrid(stage, panes, saveSize) {
     }
   }
 
-  return { render, reset, narrow };
+  return { render, reset };
+}
+
+export function createStudioTabDrag(stage, overlay, getPaneCount, getOrder, commit) {
+  const doc = stage.ownerDocument;
+  const map = doc.createElement('div');
+  map.className = 'pane-snap-target-map';
+  const tracks = SPLIT_SNAP_GRID.map((value) => value + 'fr').join(' ');
+  map.style.gridTemplateColumns = tracks;
+  map.style.gridTemplateRows = tracks;
+  const zones = PANE_SNAP_TARGETS.map(([target, label]) => {
+    const zone = doc.createElement('div');
+    zone.className = 'pane-snap-zone';
+    zone.classList.toggle('is-center', target === null);
+    const text = doc.createElement('span');
+    text.textContent = label;
+    zone.append(text);
+    map.append(zone);
+    return { target, zone, text, label };
+  });
+  const indicator = doc.createElement('div');
+  const label = doc.createElement('div');
+  label.className = 'pane-snap-indicator-content';
+  indicator.append(label);
+  overlay.append(map, indicator);
+
+  return createPaneTabDrag({
+    getShell: () => stage,
+    getPaneCount,
+    onPreview(pane, target) {
+      overlay.hidden = pane === null;
+      const split = getPaneCount() === 3;
+      map.hidden = !split;
+      indicator.hidden = target === null;
+      if (target) {
+        indicator.className = 'pane-snap-indicator snap-' + target;
+        label.textContent = paneSnapLabel(target, split);
+      }
+      if (split) {
+        for (const entry of zones) {
+          entry.zone.classList.toggle('is-active', entry.target === target);
+          if (entry.target === null) entry.text.textContent = target ? 'Drop at an edge or corner' : entry.label;
+        }
+      }
+    },
+    onDrop(pane, target) { commit(paneLayoutAfterSnap(pane, target, getOrder())); },
+  });
 }
