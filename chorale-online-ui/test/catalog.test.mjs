@@ -3,9 +3,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
 import { catalogResponse, clampLimit, clampPage, shuffleCatalog } from '../public/catalog.mjs';
-import { abc2xml } from '../public/vendor/abc-utils.mjs';
+import { exportMusicXml } from '../public/musicxml.mjs';
+import { parseMusicXmlForImport } from '../public/vendor/chorale-score.mjs';
 import { scoreTimeline } from '../public/music.mjs';
+
+const { window } = new JSDOM('');
+globalThis.window = window;
+test.after(() => { delete globalThis.window; window.close(); });
 
 const read = (path) => readFileSync(new URL('../public/' + path, import.meta.url), 'utf8');
 const sandbox = { console };
@@ -70,9 +76,13 @@ test('playable records match reviewed score files and convert to pitched MusicXM
     const timeline = scoreTimeline(tune);
     assert.ok(timeline.notes.length > 0, item.id);
     assert.ok(timeline.duration > 0, item.id);
-    const { xml } = abc2xml(abc);
+    const xml = exportMusicXml(abc, item.title, item);
     assert.match(xml, /<score-partwise\b/);
     assert.match(xml, /<pitch>/);
+    const document = new window.DOMParser().parseFromString(xml, 'application/xml');
+    assert.equal(document.querySelector('identification > source')?.textContent, item.edition + ' | ' + item.source);
+    const imported = parseMusicXmlForImport(xml);
+    assert.ok(abcjs.parseOnly(imported.abc).length > 0, item.id);
     const [maxMeasure] = item.scope.match(/\d+$/) ?? [8];
     for (const note of item.annotations) {
       assert.ok(note.from >= 1 && note.from <= note.to && note.to <= Number(maxMeasure), item.id);

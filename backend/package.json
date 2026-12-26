@@ -11,10 +11,10 @@
   },
   "dependencies": {
     "@educandu/abc-tools": "^3.0.3",
-    "@xmldom/xmldom": "^0.9.12",
     "chorale-online-ui": "0.1.0",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",
+    "jsdom": "^26.1.0",
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
     "pg": "^8.23.1",

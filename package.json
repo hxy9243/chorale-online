@@ -10,6 +10,11 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env backend/src/server.mjs",
     "import:archive": "node --env-file-if-exists=.env backend/scripts/import-archive.mjs",
-    "test": "npm test --workspaces"
+    "test": "npm test --workspaces",
+    "vendor:score": "node chorale-online-ui/scripts/vendor-score.mjs",
+    "build:preview": "esbuild chorale-online-ui/public/app.mjs --bundle --format=iife --minify --legal-comments=none --outfile=.state/app.bundle.js && node chorale-online-ui/scripts/build-preview.mjs .state/Chorale-Online.html .state/app.bundle.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

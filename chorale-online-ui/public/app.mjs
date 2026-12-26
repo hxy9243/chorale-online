@@ -1,6 +1,9 @@
-import { Player, lastIndexAt, scoreTimeline, timeLabel } from './music.mjs';
+import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from './music.mjs';
 import { exportMusicXml } from './musicxml.mjs';
-import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
+import {
+  extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
+  parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
+} from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
 import { searchCatalog } from './catalog.mjs';
@@ -77,6 +80,9 @@ let renderToken = 0;
 let archiveToken = 0;
 let locationToken = 0;
 let pendingSearch, pendingDraft, toastTimer, recording;
+let fileImportToken = 0;
+const maxAbcLength = 250_000;
+const engravingOptions = { preserveInlineTempo: true };
 const notation = $('notation');
 const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
@@ -471,11 +477,16 @@ function openStudio(draft, origin = null) {
   setMode('studio');
   setView('sheet');
   updatePersonalLibrary();
-  drawDraft();
+  return drawDraft();
 }
 
-function editDraft(draft, origin) {
-  openStudio(draft, origin);
+function editDraft(draft, origin, { requirePlayable = false } = {}) {
+  const previousDraft = state.studioDraft;
+  const previousOrigin = state.studioOrigin;
+  if (!openStudio(draft, origin) && requirePlayable) {
+    openStudio(previousDraft, previousOrigin);
+    throw new Error('Could not engrave the converted score.');
+  }
   const saved = storeDraft(false);
   writeLocation('studio', saved || origin ? draftRoute(draft) : {});
   $('abcEditor').focus({ preventScroll: true });
@@ -493,21 +504,24 @@ function resetScore() {
   waterfall = null;
   updateTransport();
 }
+function isSingleAbcScore(source) {
+  return source.length <= maxAbcLength && source.trimStart().match(/^X:/gm)?.length === 1 && /^K:/m.test(source);
+}
+
 function drawScore(raw) {
   resetScore();
   state.sourceAbc = raw;
-  const headers = raw.trimStart().match(/^X:/gm) ?? [];
   if (!raw.trim()) {
     notation.replaceChildren(h('p', '', 'Paste or open an ABC score to see its notation here.'));
     return false;
   }
-  if (raw.length > 250_000 || headers.length !== 1 || !/^K:/m.test(raw)) {
+  if (!isSingleAbcScore(raw)) {
     notation.replaceChildren(h('p', '', 'Use one ABC tune with X: and K: headers (up to 250,000 characters).'));
     return false;
   }
   // Preserve original headers for file export while excluding study notes from engraving.
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
-  const [tune] = window.ABCJS.renderAbc(notation, display, {
+  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(display, engravingOptions), {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     staffwidth: 690, foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
@@ -517,7 +531,9 @@ function drawScore(raw) {
       if (timing) seekTo(timing.time);
     },
   });
+  const [tune] = tunes;
   if (!tune) return false;
+  hideSyntheticTupletRests(display, tunes, { ...engravingOptions, engraving: true });
   const timeline = scoreTimeline(tune);
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
@@ -535,7 +551,7 @@ function drawDraft() {
   let valid = false;
   try {
     valid = drawScore($('abcEditor').value);
-    node.textContent = valid ? 'Preview updated' : ($('abcEditor').value.trim() ? 'Check the ABC headers and notes.' : 'Draft stays in this tab.');
+    node.textContent = valid ? 'Preview updated' : ($('abcEditor').value.trim() ? 'Check the ABC headers and notes.' : '');
   } catch {
     resetScore();
     notation.replaceChildren(h('p', '', 'Unable to read this ABC draft.'));
@@ -544,6 +560,7 @@ function drawDraft() {
   node.classList.toggle('error', !valid && Boolean($('abcEditor').value.trim()));
   mainHeading(currentWork());
   $('convertXml').disabled = !valid;
+  return valid;
 }
 function setView(view) {
   state.view = view;
@@ -554,9 +571,7 @@ function setView(view) {
   updateFrame();
 }
 function currentMeasure() {
-  if (!state.timeline) return 0;
-  const index = lastIndexAt(state.timeline.events, state.position + .001, (item) => item.time);
-  return (state.timeline.events[index]?.measureNumber ?? 0) + 1;
+  return state.timeline ? measureNumberAt(state.timeline, state.position) : 0;
 }
 function markAnnotations(measure) {
   document.querySelectorAll('.note-card').forEach((button) => {
@@ -712,6 +727,24 @@ async function download(format, status) {
   try {
     if (!state.timeline) throw new Error('Open a playable score or complete the ABC draft first.');
     const work = currentWork();
+    if (format === 'pdf') {
+      const annotations = state.mode === 'library' ? (work?.annotations ?? []).map((note, index) => ({
+        id: String(index),
+        kind: 'explanation',
+        span: { startMeasure: note.from, endMeasure: note.to },
+        label: note.label,
+        body: note.text,
+      })) : [];
+      const html = generateScorePdfHtml({
+        abcSource: state.sourceAbc,
+        fallbackTitle: work?.title,
+        composer: work?.composer,
+        annotations,
+      });
+      if (!printScoreHtml(html)) throw new Error('Could not open the print dialog.');
+      status.textContent = 'Choose Save as PDF in the print dialog.';
+      return;
+    }
     const extension = format === 'abc' ? 'abc' : 'musicxml';
     if (downloadApi && state.mode === 'library') {
       const response = await getResource(`/api/download/${encodeURIComponent(work.id)}.${extension}`);
@@ -841,22 +874,39 @@ $('abcEditor').addEventListener('input', () => {
 $('newDraft').addEventListener('click', () => editDraft(newDraft()));
 $('openAbc').addEventListener('click', () => $('abcFile').click());
 $('abcFile').addEventListener('change', async () => {
+  const token = ++fileImportToken;
   const file = $('abcFile').files[0];
   $('abcFile').value = '';
-  if (!file) return;
-  if (file.size > 320_000) { toast('Choose a smaller ABC file.'); return; }
+  if (!file || !state.studioDraft) return;
+  if (file.size > 320_000) { toast('Choose a score file under 320 KB.'); return; }
+  const isMusicXml = /\.(musicxml|xml|mxl)$/i.test(file.name);
+  const editor = $('abcEditor');
+  const previousDraft = editor.value;
+  const render = renderToken;
   try {
-    const abc = await file.text();
-    if (state.mode !== 'studio') return;
-    const name = file.name.replace(/\.(abc|txt)$/i, '');
-    editDraft({ ...newDraft({ name }), abc: abc.trimStart() });
-  } catch { toast('The ABC file could not be read.'); }
+    const text = isMusicXml
+      ? await extractMusicXml(file, { maxXmlBytes: 4_000_000, maxContainerBytes: 64_000 })
+      : await file.text();
+    if (token !== fileImportToken || render !== renderToken || editor.value !== previousDraft) return;
+    const { abc, warnings } = isMusicXml ? parseMusicXmlForImport(text) : { abc: text, warnings: [] };
+    const source = abc.trimStart();
+    if (!source) throw new Error('The score file is empty.');
+    if (source.length > maxAbcLength) throw new Error('Choose a score with up to 250,000 ABC characters.');
+    const name = file.name.replace(/\.(abc|txt|musicxml|xml|mxl)$/i, '');
+    editDraft({ ...newDraft({ name }), abc: source }, null, { requirePlayable: isMusicXml });
+    if (warnings.length) toast(warnings.join(' '));
+  } catch (error) {
+    if (token === fileImportToken && state.mode === 'studio') {
+      toast(error?.message || 'The score file could not be read.');
+    }
+  }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
 $('headerImport').addEventListener('click', showImport);
 $('scoreDownload').addEventListener('click', showImport);
 $('downloadXml').addEventListener('click', () => download('xml', $('downloadStatus')));
 $('downloadAbc').addEventListener('click', () => download('abc', $('downloadStatus')));
+$('printPdf').addEventListener('click', () => download('pdf', $('downloadStatus')));
 $('scoreVideo').addEventListener('click', showVideo);
 $('exportVideo').addEventListener('click', startVideo);
 $('cancelVideo').addEventListener('click', () => recording?.abort());

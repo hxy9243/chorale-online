@@ -1,6 +1,8 @@
 # 04 · ABC editing and Chorale handoff
 
-Studio saves ABC drafts and imported sheets in the current browser and provides a live score preview. Clicking a score on the landing page navigates to `/studio`, imports it into My library, and opens it immediately: reviewed editions (`/studio?score=<id>`) are bookmarked and saved as an editable ABC draft (preserving existing edits on revisit), while archive records (`/studio?archive=<id>`) save their metadata to My library, fetch converted ABC notation from `/api/archive/<id>/abc` (backed by `.mxl` bytes stored in PostgreSQL and lazily cached as ABC), save it as an editable draft, and open it for playback and editing. If an archive record has no stored file or fails conversion, Studio falls back to its metadata card. Opening an ABC file creates a draft. Pasting or editing ABC updates the current draft. Converting runs the same abc-utils converter family used by Chorale, then validates the XML. ABC is the editing input. Uncompressed MusicXML is the interchange output.
+Studio saves ABC drafts in the current browser and provides a live score preview. Reviewed editions opened from the landing page are bookmarked and saved as editable drafts at `/studio?score=<id>`. Revisiting an edition restores the saved draft. For archive records, Studio fetches converted ABC from `/api/archive/<id>/abc` and saves it as a draft at `/studio?archive=<id>`. The backend converts stored MXL files on demand and caches the ABC in PostgreSQL. If no file is available or conversion fails, Studio shows the metadata card.
+
+Opening a local ABC, MusicXML, or MXL file creates a draft. Pasting or editing ABC updates the current draft. The shared Chorale package converts local files and generates uncompressed MusicXML exports. Exports derived from the reviewed catalog carry edition provenance.
 
 | Path | Status |
 | --- | --- |
@@ -10,3 +12,5 @@ Studio saves ABC drafts and imported sheets in the current browser and provides 
 | Carry annotations into the desktop app | Future. A portable annotation sidecar needs a versioned format and a desktop importer. |
 
 Keep drafts out of server requests and URLs. Give users a direct install link and concrete import steps next to the actual download.
+
+An opened ABC file must contain text and fit within 250,000 characters. ABC Studio lets users repair incomplete notation. MusicXML and MXL files must convert to one playable ABC tune within the same character limit. For MXL, the browser caps the decoded score at 4 MB and the manifest at 64 KB. An import that fails validation leaves the current draft available.
