@@ -7,6 +7,8 @@
   <title>Chorale Online</title>
   <link rel="icon" href="/assets/chorale.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/vendor/chorale-tokens.css">
+  <link rel="stylesheet" href="/studio.css">
   <script src="/vendor/abcjs.js" defer></script>
   <script src="/app.mjs" type="module"></script>
 </head>
@@ -79,9 +81,32 @@
     </li>
   </template>
   <div id="workspace" class="workspace" hidden>
-    <aside class="left" aria-labelledby="railTitle">
+    <nav id="studioRail" class="studio-rail" aria-label="Workspace panels" hidden>
+      <button id="toggleStudioRail" type="button" data-icon="sidebar" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
+      <button type="button" data-rail-panel="files" data-icon="folder" aria-controls="workspaceSidebar" aria-pressed="true" title="Files"><span>Files</span></button>
+      <button type="button" data-rail-panel="analysis" data-icon="analysis" aria-controls="workspaceSidebar" aria-pressed="false" title="Analysis"><span>Analysis</span></button>
+      <button id="studioHistory" type="button" data-icon="history" title="History"><span>History</span></button>
+      <a class="studio-home" href="/" data-page="landing" data-icon="home" aria-label="Browse scores" title="Browse scores"></a>
+      <button id="studioSettings" type="button" data-icon="settings" aria-label="Settings" title="Settings"></button>
+    </nav>
+    <aside id="workspaceSidebar" class="left" aria-labelledby="railTitle">
       <div class="rail-heading"><h2 id="railTitle">Score library</h2><button id="closeCatalog" class="icon-button mobile" data-icon="close" aria-label="Close library"></button></div>
+      <div id="studioFileTools" hidden>
+        <div class="studio-file-actions">
+          <button id="newDraft" type="button" data-icon="plus">New Score</button>
+          <button id="openAbc" type="button" data-icon="score">Import score</button>
+          <input type="file" id="abcFile" accept=".abc,.txt,.musicxml,.xml,.mxl,text/plain,application/xml,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
+        </div>
+        <label class="search" data-icon="search">
+          <input id="studioFileSearch" type="search" placeholder="Search scores…" aria-label="Search my scores" autocomplete="off">
+        </label>
+        <p id="studioNoFiles" class="result-empty" hidden>No scores match your search.</p>
+      </div>
       <div id="personalLibrary" class="personal-library" hidden>
+        <section aria-labelledby="draftsTitle">
+          <h3 id="draftsTitle">Scores</h3>
+          <ul id="savedDrafts" class="results"></ul>
+        </section>
         <section aria-labelledby="bookmarksTitle">
           <h3 id="bookmarksTitle">Bookmarked scores</h3>
           <ul id="bookmarkedScores" class="results"></ul>
@@ -90,10 +115,12 @@
           <h3 id="savedArchivesTitle">Saved archive</h3>
           <ul id="savedArchives" class="results"></ul>
         </section>
-        <section aria-labelledby="draftsTitle">
-          <h3 id="draftsTitle">ABC drafts</h3>
-          <ul id="savedDrafts" class="results"></ul>
-        </section>
+      </div>
+      <div id="studioAnalysis" hidden>
+        <dl id="studioAnalysisDetails"></dl>
+        <p id="studioAnalysisEmpty">Open a score to see its structure.</p>
+        <a id="studioScoreLink" class="edition-link" hidden>Back to score</a>
+        <a id="studioEditionLink" target="_blank" rel="noreferrer" hidden>View source edition ↗</a>
       </div>
       <div id="catalogControls">
         <label class="search" data-icon="search">
@@ -115,10 +142,27 @@
       </div>
       <p id="archiveAttribution" class="archive-attribution" hidden>Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick. <a href="https://doi.org/10.5281/zenodo.15571083" target="_blank" rel="noreferrer">PDMX v9</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Fields normalized for search.</p>
     </aside>
+    <button id="studioRailResize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="0" aria-valuemax="100" hidden></button>
     <main id="main" class="main">
-      <div class="reader">
+      <header id="studioHeader" class="studio-header" hidden>
+        <div class="studio-history-actions" role="group" aria-label="Edit history">
+          <button id="studioUndo" data-icon="undo" aria-label="Undo last edit" title="Undo last edit" disabled><span>Undo</span></button>
+          <button id="studioRedo" data-icon="redo" aria-label="Redo edit" title="Redo edit" disabled><span>Redo</span></button>
+        </div>
+        <strong id="studioCurrentTitle" aria-label="Current score">Studio</strong>
+        <div class="studio-header-actions">
+          <div class="studio-pane-toggles" role="group" aria-label="Pane visibility">
+            <button type="button" data-pane-toggle="sheet" data-icon="score" aria-label="Sheet" title="Sheet"><span>Sheet</span></button>
+            <button type="button" data-pane-toggle="editor" data-icon="code" aria-label="ABC code" title="ABC code"><span>ABC code</span></button>
+            <button type="button" data-pane-toggle="waterfall" data-icon="piano" aria-label="Waterfall" title="Waterfall"><span>Waterfall</span></button>
+          </div>
+          <span id="studioStatus" class="studio-status" role="status">Music pending</span>
+          <button id="studioExport" type="button" data-icon="download" aria-label="Download or export score" title="Download or export score" disabled></button>
+        </div>
+      </header>
+      <div id="reader" class="reader">
         <header class="reader-head">
-          <div class="breadcrumb"><button id="openCatalog" class="icon-button mobile" data-icon="library" aria-label="Open score library"><span id="mobileLibraryLabel" hidden>My library</span></button><span id="readerTrail">Loading library…</span><a id="studioScoreLink" hidden>Back to score</a></div>
+          <div class="breadcrumb"><button id="openCatalog" class="icon-button mobile" data-icon="library" aria-label="Open score library"></button><span id="readerTrail">Loading library…</span></div>
           <h1 id="workTitle">Chorale Online</h1>
           <div id="workMeta" class="work-meta"></div>
         </header>
@@ -134,20 +178,76 @@
             <button id="scoreDownload" class="button primary" data-icon="download">Download</button>
           </div>
         </div>
-        <section id="stage" class="stage" aria-label="Score reader">
-          <div id="paper" class="paper">
-            <div id="scoreEdition" class="paper-caption"></div>
-            <div id="notation"></div>
-            <div id="paperFoot" class="paper-foot"></div>
-          </div>
-          <div id="pianoStage" class="piano-stage" hidden>
-            <canvas id="pianoCanvas" width="1080" height="560" role="img" aria-label="Piano keyboard showing the playback notes"></canvas>
-          </div>
+        <section id="stage" class="stage" aria-label="Score workspace">
+          <section id="sheetPane" class="studio-pane" data-pane="sheet" aria-label="Sheet">
+            <div class="studio-pane-strip" data-pane-strip hidden><span class="studio-pane-tab">Sheet <button type="button" data-pane-close="sheet" data-icon="close" aria-label="Close Sheet pane"></button></span></div>
+            <div class="sheet-pane-content">
+              <div id="sheetViewport" class="sheet-viewport">
+                <div class="sheet-scene">
+                  <div id="paper" class="paper">
+                    <div id="scoreEdition" class="paper-caption"></div>
+                    <header id="studioSheetHeading" class="studio-sheet-heading" hidden>
+                      <h1><button id="studioPaperTitle" type="button" data-metadata="title">Untitled score</button></h1>
+                      <div class="studio-composer"><button id="studioComposer" type="button" data-metadata="composer"></button></div>
+                      <div class="studio-metadata" aria-label="Score metadata">
+                        <button type="button" data-metadata="key"><span>Key</span> <strong id="studioSheetKey">C</strong></button>
+                        <button type="button" data-metadata="meter"><span>Meter</span> <strong id="studioSheetMeter">4/4</strong></button>
+                        <button type="button" data-metadata="tempo"><span>Tempo</span> <strong id="studioSheetTempo">♩ = 120</strong></button>
+                      </div>
+                    </header>
+                    <div id="notation"></div>
+                    <div id="paperFoot" class="paper-foot"></div>
+                  </div>
+                  <aside id="studioAnnotations" class="studio-annotations" aria-label="Study notes" hidden></aside>
+                </div>
+              </div>
+              <div id="studioZoom" class="studio-zoom" role="group" aria-label="Sheet zoom" hidden>
+                <button id="studioZoomOut" type="button" aria-label="Zoom out">−</button>
+                <output id="studioZoomValue">100%</output>
+                <button id="studioZoomIn" type="button" aria-label="Zoom in">+</button>
+                <button id="studioZoomFit" type="button" title="Fit sheet to the pane">Fit</button>
+              </div>
+            </div>
+          </section>
+          <section id="editorPanel" class="studio-pane" data-pane="editor" aria-label="ABC code" hidden>
+            <div class="studio-pane-strip" data-pane-strip hidden><span class="studio-pane-tab">ABC code <button type="button" data-pane-close="editor" data-icon="close" aria-label="Close ABC code pane"></button></span></div>
+            <div class="studio-editor-card">
+              <div class="studio-editor-head">
+                <div class="studio-source-tabs" role="tablist" aria-label="ABC source">
+                  <button id="studioMeasureTab" type="button" role="tab" aria-controls="studioMeasurePanel" aria-selected="true">Measure Source</button>
+                  <button id="studioRawTab" type="button" role="tab" aria-controls="studioRawPanel" aria-selected="false" tabindex="-1">Raw Source</button>
+                </div>
+                <p id="editorStatus" class="editor-status" role="status"></p>
+              </div>
+              <div id="studioMeasurePanel" role="tabpanel" aria-labelledby="studioMeasureTab" tabindex="0">
+                <div id="studioMeasureSource" class="studio-measure-source"></div>
+                <nav id="studioMeasurePages" class="studio-measure-pages" aria-label="Measure pages" hidden>
+                  <button id="studioPreviousMeasures" type="button" data-icon="left" aria-label="Previous measures"></button>
+                  <span id="studioMeasurePage"></span>
+                  <button id="studioNextMeasures" type="button" data-icon="right" aria-label="Next measures"></button>
+                </nav>
+              </div>
+              <div id="studioRawPanel" role="tabpanel" aria-labelledby="studioRawTab" hidden>
+                <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
+                <button id="convertXml" class="button subtle" type="button" data-icon="download">Convert to MusicXML</button>
+              </div>
+              <p id="draftStorageStatus" class="editor-status error" role="status" hidden></p>
+            </div>
+          </section>
+          <section id="waterfallPane" class="studio-pane" data-pane="waterfall" aria-label="Waterfall" hidden>
+            <div class="studio-pane-strip" data-pane-strip hidden><span class="studio-pane-tab">Waterfall <button type="button" data-pane-close="waterfall" data-icon="close" aria-label="Close Waterfall pane"></button></span></div>
+            <div id="pianoStage" class="piano-stage">
+              <canvas id="pianoCanvas" width="1080" height="560" role="img" aria-label="Piano keyboard showing the playback notes"></canvas>
+              <p id="studioEmptyWaterfall" hidden>Open a playable score to see the waterfall.</p>
+            </div>
+          </section>
+          <div id="studioEmptyPanes" class="studio-empty-panes" hidden><p>Open a pane to view the score.</p></div>
+          <button id="studioPaneLauncher" class="studio-pane-launcher" type="button" data-icon="plus" popovertarget="studioPaneMenu" aria-label="Open pane" title="Open pane" hidden></button>
         </section>
         <section id="archiveDetail" class="archive-detail" hidden aria-label="Archive record"></section>
       </div>
     </main>
-    <aside class="right" aria-label="Score context">
+    <aside id="rightSidebar" class="right" aria-label="Score context">
       <div id="studyPanel">
         <div class="context-top">
           <div class="context-title"><span class="context-icon" data-icon="note"></span><h2>Study notes</h2></div>
@@ -158,36 +258,58 @@
         </div>
         <div id="contextBody" class="context-body"></div>
       </div>
-      <section id="editorPanel" class="editor-panel" hidden>
-        <div class="context-top">
-          <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC editor</h2></div>
-          <p>Edit ABC and preview the score as you type. Drafts are saved in this browser.</p>
-        </div>
-        <div class="editor-toolbar">
-          <button id="newDraft" class="button subtle" data-icon="plus">New draft</button>
-          <button id="openAbc" class="button subtle" data-icon="folder">Open score</button>
-          <input type="file" id="abcFile" accept=".abc,.txt,.musicxml,.xml,.mxl,text/plain,application/xml,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
-        </div>
-        <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
-        <p id="editorStatus" class="editor-status" role="status"></p>
-        <p id="draftStorageStatus" class="editor-status error" role="status" hidden></p>
-        <button id="convertXml" class="button primary wide" data-icon="download">Convert to MusicXML</button>
-      </section>
     </aside>
   </div>
   <footer id="dock" class="dock" aria-label="Playback" hidden>
     <div class="dock-track"><button id="restart" class="icon-button" data-icon="restart" aria-label="Start over"></button><div><strong id="nowTitle">Chorale Online</strong><span id="nowComposer"></span></div></div>
     <div class="transport">
       <button id="play" class="play" data-icon="play" aria-label="Play"></button>
-      <output id="elapsed">0:00</output>
-      <input id="seek" type="range" step="0.01" value="0" min="0" max="1" aria-label="Playback position">
-      <output id="duration">0:00</output>
+      <div class="dock-progress">
+        <div class="dock-time"><output id="elapsed">0:00</output><span aria-hidden="true"> / </span><output id="duration">0:00</output></div>
+        <input id="seek" type="range" step="0.01" value="0" min="0" max="1" aria-label="Playback position">
+      </div>
+    </div>
+    <div id="studioPlaybackMeasure" class="studio-playback-measure" hidden>
+      <output id="studioMeasureNumber" aria-label="Current measure">m. —</output>
+      <span id="studioPlaybackSelection">No selection</span>
     </div>
     <div class="dock-options">
       <label class="tempo-label"><span class="sr-only">Playback speed</span><select id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
       <button id="mute" class="icon-button" data-icon="volume" aria-label="Mute"></button>
+      <label id="studioVolumeControl" hidden>
+        <input id="studioVolume" type="range" min="0" max="100" value="80" aria-label="Playback volume">
+        <output id="studioVolumeValue">80%</output>
+      </label>
     </div>
   </footer>
+  <div id="studioPaneMenu" class="studio-pane-menu" popover aria-label="Open pane options">
+    <h2>Panes</h2>
+    <button type="button" data-pane-open="sheet" data-icon="score">Sheet</button>
+    <button type="button" data-pane-open="editor" data-icon="code">ABC code</button>
+    <button type="button" data-pane-open="waterfall" data-icon="piano">Waterfall</button>
+    <h2>Layout</h2>
+    <button type="button" data-studio-layout="columns">Columns</button>
+    <button type="button" data-studio-layout="rows">Rows</button>
+    <button type="button" data-studio-layout="split-left">Split stack left</button>
+    <button type="button" data-studio-layout="split-right">Split stack right</button>
+  </div>
+  <dialog id="studioSettingsDialog" aria-labelledby="studioSettingsTitle">
+    <div class="dialog-title"><h2 id="studioSettingsTitle">Settings</h2><button class="icon-button" data-close="studioSettingsDialog" data-icon="close" aria-label="Close"></button></div>
+    <label class="studio-setting-row">Hall color <select id="studioHall"><option value="charcoal">Charcoal</option><option value="walnut">Walnut</option><option value="velvet">Velvet</option><option value="conservatory">Conservatory</option></select></label>
+    <button id="resetStudioLayout" type="button" class="button">Reset workspace layout</button>
+  </dialog>
+  <dialog id="studioHistoryDialog" aria-labelledby="studioHistoryTitle">
+    <div class="dialog-title"><h2 id="studioHistoryTitle">Editing history</h2><button class="icon-button" data-close="studioHistoryDialog" data-icon="close" aria-label="Close"></button></div>
+    <ol id="studioHistoryEntries" class="studio-history-list"></ol>
+  </dialog>
+  <dialog id="studioMetadataDialog" aria-labelledby="studioMetadataTitle">
+    <div class="dialog-title"><h2 id="studioMetadataTitle">Score metadata</h2><button class="icon-button" data-close="studioMetadataDialog" data-icon="close" aria-label="Close"></button></div>
+    <form id="studioMetadataForm">
+      <label class="studio-setting-row"><span id="studioMetadataLabel"></span><input id="studioMetadataValue" required></label>
+      <p id="studioMetadataError" class="dialog-status error" role="status"></p>
+      <button class="button primary" type="submit">Apply</button>
+    </form>
+  </dialog>
   <dialog id="importDialog">
     <div class="dialog-title"><h2 id="importTitle">Take this score with you</h2><button class="icon-button" data-close="importDialog" data-icon="close" aria-label="Close"></button></div>
     <p id="importHelp">Download a file, then choose <strong>Import score</strong> in Chorale’s Files panel.</p>
@@ -197,6 +319,7 @@
       <button id="printPdf" class="button subtle">Print / PDF</button>
     </div>
     <p id="downloadStatus" class="dialog-status" role="status"></p>
+    <button id="studioDownloadVideo" type="button" class="button subtle" data-icon="video" hidden>Export video</button>
     <a class="external-link" href="https://github.com/hxy9243/chorale/blob/main/INSTALL.md" target="_blank" rel="noreferrer">Chorale install guide ↗</a>
   </dialog>
   <dialog id="videoDialog">

@@ -19,7 +19,8 @@ function asset(name, mime) {
   const contents = readFileSync(new URL('../public/assets/' + name, import.meta.url));
   return 'data:' + mime + ';base64,' + contents.toString('base64');
 }
-const css = input('styles.css').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, font) => asset(font, 'font/woff2'));
+const styles = ['styles.css', 'vendor/chorale-tokens.css', 'studio.css'];
+const css = styles.map(input).join('\n').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, font) => asset(font, 'font/woff2'));
 const main = readFileSync(bundle, 'utf8');
 const notices = [
   'abcjs-LICENSE.md',
@@ -27,7 +28,7 @@ const notices = [
 ].map((file) => input('vendor/' + file)).concat(
   ['dm-sans', 'dm-mono', 'instrument-serif'].map((font) => input('assets/' + font + '-LICENSE.txt')),
 ).join('\n\n').replaceAll('-->', '--&gt;');
-const html = input('index.html')
+const template = input('index.html')
   .replaceAll('/assets/chorale.svg', asset('chorale.svg', 'image/svg+xml'))
   .replace('<link rel="stylesheet" href="/styles.css">', () => '<style>' + css + '</style>')
   .replace('  <script src="/vendor/abcjs.js" defer></script>\n', '')
@@ -35,4 +36,5 @@ const html = input('index.html')
   .replace('</body>', () => '<!-- Third-party notices\n' + notices + '\n-->\n<script>'
     + safeScript(input('vendor/abcjs.js')) + '\nwindow.choralePreview=' + safeScript(JSON.stringify(data)) + ';\n'
     + safeScript(main) + '</script>\n</body>');
+const html = styles.slice(1).reduce((body, file) => body.replace(`  <link rel="stylesheet" href="/${file}">\n`, ''), template);
 writeFileSync(output, html, { mode: privateArchive ? 0o600 : 0o644 });

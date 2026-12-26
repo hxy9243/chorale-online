@@ -5,3 +5,5 @@ Chorale owns the versioned `@chorale/score` workspace package. Online consumes i
 The reader keeps browser transport controls and WebM encoding in the UI. The shared package renders the waterfall and frames for both video modes. The browser uses the package to import local MusicXML and MXL files and generate printable score HTML.
 
 Studio, the standalone preview, and the backend's rate-limited downloads all use the same MusicXML export and edition credit logic. The backend supplies the XML DOM through JSDOM when generating a download.
+
+Studio uses the package's structure APIs to map Measure Source cells to raw ABC and its editing APIs to validate and update score metadata. Online vendors `@chorale/score@0.2.0` from Chorale's `define-libraries` branch at `0c5cecc`. Studio also uses Chorale's Recital tokens from `ddd2bb1`. The shared score license notice includes Chorale's MIT license.

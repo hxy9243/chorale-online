@@ -30,6 +30,8 @@ export class Player {
     this.duration = 0;
     this.offset = 0;
     this.rate = 1;
+    this.volume = 1;
+    this.muted = false;
     this.running = false;
   }
 
@@ -94,7 +96,13 @@ export class Player {
   }
 
   mute(muted) {
-    this.mix.gain.setTargetAtTime(muted ? 0 : .85, this.context.currentTime, .012);
+    this.muted = muted;
+    this.setVolume(this.volume);
+  }
+
+  setVolume(volume) {
+    this.volume = volume;
+    this.mix.gain.setTargetAtTime(this.muted ? 0 : .85 * volume, this.context.currentTime, .012);
   }
 
   dispose() {
