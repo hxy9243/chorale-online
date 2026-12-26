@@ -19,12 +19,13 @@ function asset(name, mime) {
   const contents = readFileSync(new URL('../public/assets/' + name, import.meta.url));
   return 'data:' + mime + ';base64,' + contents.toString('base64');
 }
-const styles = ['styles.css', 'vendor/chorale-tokens.css', 'studio.css'];
+const styles = ['styles.css', 'vendor/chorale-tokens.css', 'vendor/chorale-workspace/workspace.css', 'studio.css'];
 const css = styles.map(input).join('\n').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, font) => asset(font, 'font/woff2'));
 const main = readFileSync(bundle, 'utf8');
 const notices = [
   'abcjs-LICENSE.md',
   'chorale-score-LICENSE.txt',
+  'chorale-workspace/LICENSE.txt',
 ].map((file) => input('vendor/' + file)).concat(
   ['dm-sans', 'dm-mono', 'instrument-serif'].map((font) => input('assets/' + font + '-LICENSE.txt')),
 ).join('\n\n').replaceAll('-->', '--&gt;');

@@ -3,12 +3,15 @@ import { exportMusicXml } from './musicxml.mjs';
 import {
   extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
   parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
+  updateAbcHeaderMetadata,
 } from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
 import { searchCatalog } from './catalog.mjs';
 import { initLanding } from './landing.mjs';
 import { initStudio } from './studio.mjs';
+import { contextPoint, createStudioContextMenu, isContextKey } from './studio-menu.mjs';
+import { createPlaybackFollow } from './vendor/chorale-workspace/workspace.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
 import {
   bookmarkedScores, findArchiveRecord, findDraft, migrateTabDrafts, newDraft,
@@ -78,7 +81,7 @@ const state = {
   mode: 'library', source: 'curated', tab: 'annotations', view: 'sheet',
   archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
   entry: null, studioOrigin: null, studioOriginalAbc: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
-  currentEvent: -1, currentMeasure: -1, activeNotes: [],
+  currentEvent: -1, currentMeasure: -1, activeNotes: [], systems: new Map(), loop: null,
   rate: 1, muted: false, studioVolume: .8,
 };
 let audio;
@@ -93,6 +96,8 @@ let fileImportToken = 0;
 const maxAbcLength = 250_000;
 const engravingOptions = { preserveInlineTempo: true };
 const notation = $('notation');
+const sheetFollow = createPlaybackFollow($('sheetViewport'), () => state.mode === 'studio' && Boolean(player?.running));
+const openContextMenu = createStudioContextMenu($('studioContextMenu'));
 const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
 const showLandingScores = initLanding(
@@ -101,7 +106,7 @@ const showLandingScores = initLanding(
   (id) => siteUrl('studio', { archive: id }),
 );
 const studio = initStudio({
-  $, h, seekMeasure: jumpMeasure, updateFrame, maxAbcLength,
+  $, h, seekMeasure: jumpMeasure, updateFrame, maxAbcLength, openContextMenu,
   setAbc(source) {
     $('abcEditor').value = source;
     storeDraft();
@@ -156,7 +161,7 @@ function draftTitle(abc) {
   return abc.match(/^T:[ \t]*(.+)$/m)?.[1]?.trim();
 }
 
-function libraryLink(title, detail, href, icon, current = false) {
+function libraryLink(title, detail, href, icon, current, actions) {
   const row = h('li');
   const link = h('a', 'result' + (current ? ' selected' : ''));
   link.href = href;
@@ -168,6 +173,15 @@ function libraryLink(title, detail, href, icon, current = false) {
   if (detail) copy.append(h('small', '', detail));
   link.append(tile, copy);
   row.append(link);
+  function openFileMenu(event) {
+    event.preventDefault();
+    openContextMenu({
+      ...contextPoint(event, link), from: link, title,
+      actions: [{ label: 'Open', run: () => link.click() }, ...actions],
+    });
+  }
+  link.addEventListener('contextmenu', openFileMenu);
+  link.addEventListener('keydown', (event) => { if (isContextKey(event)) openFileMenu(event); });
   return row;
 }
 
@@ -176,17 +190,39 @@ function updatePersonalLibrary() {
   const scores = catalog.filter((score) => bookmarks.has(score.id)).map((score) => libraryLink(
     score.title, labelFor(score), siteUrl('studio', { score: score.id }), 'bookmark',
     state.mode === 'studio' && !state.archiveDetail && state.studioOrigin?.id === score.id,
+    [{ label: 'Remove bookmark', run: () => {
+      if (setBookmarked(score.id, false)) updatePersonalLibrary();
+      else toast('Browser storage is unavailable.');
+    } }],
   ));
   if (!scores.length) scores.push(h('li', 'result-empty', 'Bookmark a catalog score to save it here.'));
   $('bookmarkedScores').replaceChildren(...scores);
   const archives = savedArchiveRecords().map((record) => libraryLink(
     record.title, labelFor(record) || 'Catalog record', siteUrl('studio', { archive: record.id }), 'library',
     state.mode === 'studio' && (state.archiveDetail?.id === record.id || state.studioDraft?.archive === record.id),
+    [{ label: 'Remove from library', run: () => {
+      if (removeArchiveRecord(record.id)) updatePersonalLibrary();
+      else toast('Browser storage is unavailable.');
+    } }],
   ));
   $('savedArchivesSection').hidden = !archives.length;
   $('savedArchives').replaceChildren(...archives);
-  const drafts = savedDrafts().map((draft) => libraryLink(draftTitle(draft.abc) || draft.name || 'Untitled draft',
-    null, siteUrl('studio', draftRoute(draft)), 'code', !state.archiveDetail && draft.id === state.studioDraft?.id));
+  const drafts = savedDrafts().map((draft) => {
+    const title = draftTitle(draft.abc) || draft.name || 'Untitled draft';
+    return libraryLink(title, null, siteUrl('studio', draftRoute(draft)), 'code',
+      !state.archiveDetail && draft.id === state.studioDraft?.id, [
+        { label: 'Duplicate', run: () => {
+          const latest = findDraft(draft.id) ?? draft;
+          const name = title + ' copy';
+          const abc = latest.abc.trim() ? updateAbcHeaderMetadata(latest.abc, { title: name }) : latest.abc;
+          editDraft({ ...newDraft({ name }), abc });
+        } },
+        { label: 'Download ABC', run: () => {
+          const latest = findDraft(draft.id) ?? draft;
+          saveFile(latest.abc, 'text/plain;charset=utf-8', 'abc', title);
+        } },
+      ]);
+  });
   if (!drafts.length) drafts.push(h('li', 'result-empty', 'Edited and imported ABC drafts appear here.'));
   $('savedDrafts').replaceChildren(...drafts);
   studio.filterFiles();
@@ -555,6 +591,9 @@ function resetScore() {
   state.currentEvent = -1;
   state.currentMeasure = -1;
   state.activeNotes = [];
+  state.systems.clear();
+  state.loop = null;
+  sheetFollow.reset();
   waterfall = null;
   updateTransport();
   studio.renderPosition(0, 0, 0, 0);
@@ -597,6 +636,12 @@ function drawScore(raw) {
     return false;
   }
   timeline.lastMeasure = timeline.events.reduce((last, event) => Math.max(last, (event.measureNumber ?? 0) + 1), 1);
+  for (const event of timeline.events) {
+    const svg = eventSvg(event);
+    if (!svg || !Number.isFinite(event.left)) continue;
+    if (!state.systems.has(svg)) state.systems.set(svg, []);
+    state.systems.get(svg).push(event);
+  }
   state.timeline = timeline;
   player?.load(timeline);
   waterfall = new WaterfallCanvasRenderer(timeline.notes);
@@ -651,13 +696,71 @@ function jumpMeasure(measure) {
     ?? state.timeline?.events.find((event) => event.measureNumber + 1 === measure);
   if (entry) seekTo(entry.time);
 }
+function eventSvg(event) {
+  return event?.elements?.flat().find((node) => node?.ownerSVGElement)?.ownerSVGElement;
+}
+
+function eventAtContextPoint(event) {
+  const svg = event.target.closest('svg');
+  const events = state.systems.get(svg);
+  if (!events?.length) return state.timeline?.events[state.currentEvent] ?? state.timeline?.events[0];
+  if (event.type !== 'contextmenu' || !event.clientX && !event.clientY) {
+    return events.find((item) => item.elements?.flat().some((node) => node?.contains(event.target))) ?? events[0];
+  }
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return events[0];
+  const { x } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  let closest = events[0];
+  for (const item of events) {
+    if (item.left <= x && (closest.left > x || item.left > closest.left)) closest = item;
+  }
+  return closest;
+}
+
+function openSheetMenu(event) {
+  if (state.mode !== 'studio') return;
+  flushDraft();
+  const timeline = state.timeline;
+  if (!timeline) return;
+  const hit = eventAtContextPoint(event);
+  if (!hit) return;
+  event.preventDefault();
+  const measure = (hit.measureNumber ?? 0) + 1;
+  const start = timeline.measures.find((item) => item.measureNumber === hit.measureNumber)?.time ?? hit.time;
+  if (!player?.running) seekTo(start);
+  const label = studio.selectMeasure(measure, state.loop?.measure === measure);
+  openContextMenu({
+    ...contextPoint(event, $('sheetViewport')), from: $('sheetViewport'), title: `Measure ${label}`,
+    actions: [
+      { label: 'Play selection', run: () => { if (state.timeline === timeline) playMeasure(measure, start); } },
+      { label: 'Loop selection', run: () => { if (state.timeline === timeline) playMeasure(measure, start, true); } },
+      { label: 'Edit in ABC', run: () => {
+        if (state.timeline !== timeline) return;
+        seekTo(start);
+        studio.openMeasure(measure);
+      } },
+    ],
+  });
+}
+
+function playMeasure(measure, start, looping = false) {
+  const end = state.timeline.measures.find((item) => item.time > start)?.time ?? state.timeline.duration;
+  player?.pause();
+  sheetFollow.reset();
+  state.loop = looping && end > start ? { start, end, measure } : null;
+  player?.setLoop(state.loop);
+  studio.selectMeasure(measure, !!state.loop);
+  seekTo(start);
+  togglePlayback();
+}
+
 function paintScore(event, measure) {
   notation.querySelectorAll('.score-cursor,.measure-selected').forEach((node) => node.remove());
   for (const node of state.activeNotes) node.classList?.remove('score-active');
   state.activeNotes = event?.elements?.flat().filter(Boolean) ?? [];
   const start = state.timeline?.measures.find((item) => item.measureNumber + 1 === measure && item.line === event?.line);
   const end = state.timeline?.events.find((item) => item.measureNumber + 1 > measure && item.line === event?.line && item.time > state.position);
-  const svg = state.activeNotes.find((node) => node.ownerSVGElement)?.ownerSVGElement;
+  const svg = eventSvg(event);
   if (!svg || event?.left == null) return;
   const top = event.top ?? 20;
   const height = event.height ?? 54;
@@ -680,6 +783,7 @@ function paintScore(event, measure) {
       line.setAttribute(key, value);
     }
     svg.append(line);
+    if (!$('sheetPane').hidden) sheetFollow.update(line, svg);
   }
 }
 function updateTransport() {
@@ -729,6 +833,7 @@ function updateFrame() {
   }
   const eventIndex = lastIndexAt(state.timeline.events, state.position + .001, (event) => event.time);
   const measure = currentMeasure();
+  if (!player?.running && state.wasPlaying) sheetFollow.reset();
   studio.renderPosition(measure, state.timeline.lastMeasure, state.position, state.timeline.duration);
   if (measure !== state.currentMeasure) {
     state.currentMeasure = measure;
@@ -742,6 +847,11 @@ function updateFrame() {
   paintWaterfall();
 }
 function seekTo(time) {
+  if (state.loop && (time < state.loop.start || time >= state.loop.end)) {
+    state.loop = null;
+    player?.setLoop(null);
+    studio.selectMeasure(null);
+  }
   state.position = Math.max(0, Math.min(time, state.timeline?.duration ?? 0));
   player?.seek(state.position);
   updateTransport();
@@ -770,6 +880,7 @@ async function togglePlayback() {
       player.setRate(state.rate);
       player.setVolume(state.mode === 'studio' ? state.studioVolume : 1);
       player.mute(state.muted);
+      player.setLoop(state.loop);
     }
     await player.prepare();
     if (token !== playToken) return;
@@ -936,8 +1047,7 @@ $('bookmarkScore').addEventListener('click', () => {
 $('scoreEdit').addEventListener('click', () => {
   const origin = state.entry;
   if (!origin || !state.sourceAbc) return;
-  const draft = findDraft(`score-${origin.id}`) ?? { ...newDraft({ score: origin.id }), abc: state.sourceAbc };
-  editDraft(draft, origin);
+  window.open(siteUrl('studio', { score: origin.id }), '_blank', 'noopener');
 });
 $('sheetView').addEventListener('click', () => setView('sheet'));
 $('pianoView').addEventListener('click', () => setView('piano'));
@@ -948,8 +1058,15 @@ $('restart').addEventListener('click', () => {
   if (state.mode === 'studio') {
     playToken++;
     player?.pause();
+    state.loop = null;
+    player?.setLoop(null);
+    studio.selectMeasure(null);
   }
   seekTo(0);
+});
+$('sheetViewport').addEventListener('contextmenu', openSheetMenu);
+$('sheetViewport').addEventListener('keydown', (event) => {
+  if (isContextKey(event)) openSheetMenu(event);
 });
 $('seek').addEventListener('input', () => seekTo(Number($('seek').value)));
 $('speed').addEventListener('change', () => {

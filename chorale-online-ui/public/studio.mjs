@@ -2,6 +2,9 @@ import {
   buildScoreTiming, createVoiceResolver, parseAbcHeaderMetadata, prepareAbcWithMap,
   updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './vendor/chorale-score.mjs';
+import { beginPanelResize } from './vendor/chorale-workspace/workspace.mjs';
+import { contextPoint, isContextKey } from './studio-menu.mjs';
+import { createStudioPaneGrid } from './studio-panes.mjs';
 
 const storageKey = 'chorale-online.studio.workspace';
 const paneNames = ['sheet', 'editor', 'waterfall'];
@@ -12,7 +15,7 @@ const measuresPerPage = 24;
 function defaultLayout() {
   return {
     panes: ['sheet'], order: paneNames, layout: 'rows', rail: 'files',
-    collapsed: matchMedia('(max-width: 700px)').matches, railWidth: null, hall: 'charcoal',
+    collapsed: matchMedia('(max-width: 700px)').matches, railWidth: null, hall: 'charcoal', sizes: {},
   };
 }
 
@@ -30,6 +33,7 @@ function readLayout() {
       collapsed: typeof saved.collapsed === 'boolean' ? saved.collapsed : defaults.collapsed,
       railWidth: Number.isFinite(saved.railWidth) ? saved.railWidth : null,
       hall: halls.includes(saved.hall) ? saved.hall : defaults.hall,
+      sizes: saved.sizes && typeof saved.sizes === 'object' ? saved.sizes : {},
     };
   } catch {
     return defaults;
@@ -68,7 +72,7 @@ export function measureSource(abc, parseOnly) {
   return { measures: [...measures.values()], voices: timing.voices.length, firstMeasure: timing.mapping.firstMeasureNumber };
 }
 
-export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLength }) {
+export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLength, openContextMenu }) {
   const paneElements = { sheet: $('sheetPane'), editor: $('editorPanel'), waterfall: $('waterfallPane') };
   const toggles = [...document.querySelectorAll('[data-pane-toggle]')];
   const layoutButtons = [...document.querySelectorAll('[data-studio-layout]')];
@@ -94,6 +98,11 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   let draftId;
   let revisions = [];
   let revision = 0;
+  const grid = createStudioPaneGrid(stage, paneElements, (key, sizes) => {
+    layout.sizes[key] = sizes;
+    saveLayout();
+  });
+  grid.narrow.addEventListener('change', syncPanes);
 
   function saveLayout() {
     try { localStorage.setItem(storageKey, JSON.stringify(layout)); } catch { /* Storage is optional. */ }
@@ -126,13 +135,10 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   function syncPanes() {
     if (!active) return;
     const visible = layout.order.filter((pane) => layout.panes.includes(pane));
-    stage.dataset.layout = visible.length === 3 || !layout.layout.startsWith('split') ? layout.layout : 'rows';
-    stage.dataset.panes = String(visible.length);
     for (const [name, pane] of Object.entries(paneElements)) {
       pane.hidden = !visible.includes(name) || archive;
-      pane.style.order = layout.order.indexOf(name);
-      pane.dataset.slot = visible.indexOf(name) + 1;
     }
+    grid.render(archive ? [] : visible, layout.layout, layout.sizes);
     for (const button of toggles) {
       button.disabled = archive;
       button.setAttribute('aria-pressed', String(visible.includes(button.dataset.paneToggle) && !archive));
@@ -188,9 +194,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
       const heading = h('button', 'studio-measure-heading', `Measure ${number}`);
       heading.type = 'button';
       heading.addEventListener('click', () => {
-        selectedMeasure = number;
-        for (const child of list.children) child.classList.toggle('is-selected', Number(child.dataset.measure) === number);
-        $('studioPlaybackSelection').textContent = `Measure ${number}`;
+        selectMeasure(number - model.firstMeasure + 1);
         seekMeasure(number - model.firstMeasure + 1);
       });
       card.append(heading);
@@ -295,6 +299,8 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     revision = 0;
     measurePage = 0;
     selectedMeasure = null;
+    $('sheetViewport').scrollTop = 0;
+    $('sheetViewport').scrollLeft = 0;
     $('studioPlaybackSelection').textContent = 'No selection';
     syncHistory();
   }
@@ -320,6 +326,8 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     }
     for (const bar of document.querySelectorAll('[data-pane-strip]')) bar.hidden = !enabled;
     $('studioDownloadVideo').hidden = !enabled;
+    $('sheetViewport').classList.toggle('chorale-sheet-scroll', enabled);
+    $('sheetViewport').tabIndex = enabled ? 0 : -1;
     if (enabled) {
       $('main').append($('dock'));
       documentRoot.dataset.theme = 'recital';
@@ -328,6 +336,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
       syncRail();
       syncPanes();
     } else {
+      grid.reset();
       $('workspace').after($('dock'));
       $('workspaceSidebar').hidden = false;
       $('studioAnalysis').hidden = true;
@@ -363,6 +372,28 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     $('seek').style.setProperty('--played', `${duration ? elapsed / duration * 100 : 0}%`);
   }
 
+  function selectMeasure(playbackMeasure, looping = false) {
+    const offset = getMeasures()?.firstMeasure ?? 1;
+    selectedMeasure = playbackMeasure == null ? null : playbackMeasure - 1 + offset;
+    for (const card of $('studioMeasureSource').children) {
+      card.classList.toggle('is-selected', Number(card.dataset.measure) === selectedMeasure);
+    }
+    $('studioPlaybackSelection').textContent = selectedMeasure == null ? 'No selection'
+      : `${looping ? 'Looping' : 'Measure'} ${selectedMeasure}`;
+    return selectedMeasure;
+  }
+
+  function openMeasure(playbackMeasure) {
+    const number = selectMeasure(playbackMeasure);
+    const index = getMeasures()?.measures.findIndex((measure) => measure.number === number);
+    if (index >= 0) measurePage = Math.floor(index / measuresPerPage);
+    setPane('editor', true);
+    setRaw(false);
+    const card = $('studioMeasureSource').querySelector(`[data-measure="${number}"]`);
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    card?.querySelector('button')?.focus({ preventScroll: true });
+  }
+
   $('toggleStudioRail').addEventListener('click', () => {
     layout.collapsed = !layout.collapsed;
     syncRail();
@@ -380,16 +411,13 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   $('studioFileSearch').addEventListener('input', filterFiles);
 
   railResize.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    railResize.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    beginPanelResize(event, railResize, {
+      direction: 'right', size: $('workspaceSidebar').getBoundingClientRect().right,
+      clamp: (width) => width,
+      onResize(width) { layout.railWidth = width; syncRail(); },
+      onFinish: saveLayout,
+    });
   });
-  railResize.addEventListener('pointermove', (event) => {
-    if (!railResize.hasPointerCapture(event.pointerId)) return;
-    layout.railWidth = event.clientX;
-    syncRail();
-  });
-  railResize.addEventListener('lostpointercapture', saveLayout);
   railResize.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -428,6 +456,24 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
 
   for (const [name, pane] of Object.entries(paneElements)) {
     const tab = pane.querySelector('.studio-pane-tab');
+    const label = tab.firstChild.textContent.trim();
+    tab.tabIndex = 0;
+    function openTabMenu(event) {
+      event.preventDefault();
+      openContextMenu({
+        ...contextPoint(event, tab), from: tab, title: label,
+        actions: [
+          { label: 'Close pane', run: () => {
+            setPane(name, false);
+            toggles.find((item) => item.dataset.paneToggle === name)?.focus();
+          } },
+          { label: 'Arrange in rows', run: () => setLayout('rows') },
+          { label: 'Arrange in columns', run: () => setLayout('columns') },
+        ],
+      });
+    }
+    tab.addEventListener('contextmenu', openTabMenu);
+    tab.addEventListener('keydown', (event) => { if (isContextKey(event)) openTabMenu(event); });
     tab.draggable = true;
     tab.addEventListener('dragstart', (event) => {
       event.dataTransfer.setData('application/x-chorale-pane', name);
@@ -536,7 +582,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   });
 
   return {
-    activate, selectArchive, setScore, filterFiles, openDraft, recordEdit, renderPosition,
+    activate, selectArchive, setScore, filterFiles, openDraft, recordEdit, renderPosition, selectMeasure, openMeasure,
     isWaterfallVisible: () => active && !archive && layout.panes.includes('waterfall'),
     focusFiles() {
       layout.rail = 'files';

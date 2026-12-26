@@ -40,6 +40,7 @@ export class Player {
     this.notes = timeline.notes;
     this.duration = timeline.duration;
     this.offset = 0;
+    this.loop = null;
   }
 
   get time() {
@@ -55,6 +56,7 @@ export class Player {
 
   start() {
     if (this.running || !this.notes.length || this.duration <= 0) return;
+    if (this.loop && (this.offset < this.loop.start || this.offset >= this.loop.end)) this.offset = this.loop.start;
     if (this.offset >= this.duration) this.offset = 0;
     this.running = true;
     this.bus = this.context.createGain();
@@ -105,13 +107,21 @@ export class Player {
     this.mix.gain.setTargetAtTime(this.muted ? 0 : .85 * volume, this.context.currentTime, .012);
   }
 
+  setLoop(range) {
+    this.loop = range;
+  }
+
   dispose() {
     this.pause();
     this.mix.disconnect();
   }
 
   schedule() {
-    const cutoff = this.time + .20 * this.rate;
+    if (this.loop && this.time >= this.loop.end) {
+      this.seek(this.loop.start);
+      return;
+    }
+    const cutoff = Math.min(this.time + .20 * this.rate, (this.loop?.end ?? Infinity) - .000001);
     while (this.next < this.notes.length && this.notes[this.next].onsetSeconds <= cutoff) {
       this.sound(this.notes[this.next]);
       this.next++;
@@ -122,7 +132,8 @@ export class Player {
   sound(note) {
     const now = this.context.currentTime;
     const start = Math.max(now + .002, this.epoch + (note.onsetSeconds - this.offset) / this.rate);
-    const end = this.epoch + (note.onsetSeconds + note.durationSeconds - this.offset) / this.rate;
+    const noteEnd = Math.min(note.onsetSeconds + note.durationSeconds, this.loop?.end ?? Infinity);
+    const end = this.epoch + (noteEnd - this.offset) / this.rate;
     if (end <= start) return;
     const length = end - start;
     const volume = Math.max(.004, Math.min(.12, (note.volume ?? 90) / 128 * .085));

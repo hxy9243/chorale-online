@@ -81,3 +81,5 @@ npm run build:preview
 ```
 
 Commit the generated module and its license notice together. Static hosting and the standalone preview read the same module.
+
+The Studio also imports Chorale's `@chorale/workspace` package for pane dividers, score scrolling and playback follow, and context-menu positioning. To update it, pack `@chorale/workspace` from Chorale and pass the archive to `npm run vendor:workspace -- /path/to/chorale-workspace-VERSION.tgz`.

@@ -8,6 +8,7 @@
   <link rel="icon" href="/assets/chorale.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/vendor/chorale-tokens.css">
+  <link rel="stylesheet" href="/vendor/chorale-workspace/workspace.css">
   <link rel="stylesheet" href="/studio.css">
   <script src="/vendor/abcjs.js" defer></script>
   <script src="/app.mjs" type="module"></script>
@@ -19,7 +20,7 @@
       <span>Chorale <small>Online</small></span>
     </a>
     <nav class="modes" aria-label="Main navigation">
-      <a href="/studio" data-page="studio">Studio</a>
+      <a href="/studio" data-page="studio" target="_blank" rel="noopener">Studio</a>
       <a href="/about" data-page="about">About</a>
     </nav>
     <button id="headerImport" class="button subtle header-import" data-icon="external" hidden>Use in Chorale</button>
@@ -62,13 +63,13 @@
       <section>
         <h2>Your Studio</h2>
         <p>Bookmark scores and keep your ABC drafts in this browser. In Studio you can import ABC files, edit notation with a live score preview, and export ABC or MusicXML.</p>
-        <a class="button" href="/studio" data-page="studio">Open Studio</a>
+        <a class="button" href="/studio" data-page="studio" target="_blank" rel="noopener">Open Studio</a>
       </section>
     </article>
   </main>
   <template id="scoreCard">
     <li>
-      <a class="score-card">
+      <a class="score-card" target="_blank" rel="noopener">
         <div class="score-thumbnail"></div>
         <div class="score-card-details">
           <div class="score-card-copy">
@@ -82,11 +83,11 @@
   </template>
   <div id="workspace" class="workspace" hidden>
     <nav id="studioRail" class="studio-rail" aria-label="Workspace panels" hidden>
+      <a class="studio-home" href="/" data-page="landing" data-icon="home" target="_blank" rel="noopener" aria-label="Chorale Online home" title="Chorale Online home"></a>
       <button id="toggleStudioRail" type="button" data-icon="sidebar" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
       <button type="button" data-rail-panel="files" data-icon="folder" aria-controls="workspaceSidebar" aria-pressed="true" title="Files"><span>Files</span></button>
       <button type="button" data-rail-panel="analysis" data-icon="analysis" aria-controls="workspaceSidebar" aria-pressed="false" title="Analysis"><span>Analysis</span></button>
       <button id="studioHistory" type="button" data-icon="history" title="History"><span>History</span></button>
-      <a class="studio-home" href="/" data-page="landing" data-icon="home" aria-label="Browse scores" title="Browse scores"></a>
       <button id="studioSettings" type="button" data-icon="settings" aria-label="Settings" title="Settings"></button>
     </nav>
     <aside id="workspaceSidebar" class="left" aria-labelledby="railTitle">
@@ -119,7 +120,7 @@
       <div id="studioAnalysis" hidden>
         <dl id="studioAnalysisDetails"></dl>
         <p id="studioAnalysisEmpty">Open a score to see its structure.</p>
-        <a id="studioScoreLink" class="edition-link" hidden>Back to score</a>
+        <a id="studioScoreLink" class="edition-link" target="_blank" rel="noopener" hidden>Back to score</a>
         <a id="studioEditionLink" target="_blank" rel="noreferrer" hidden>View source edition ↗</a>
       </div>
       <div id="catalogControls">
@@ -182,7 +183,7 @@
           <section id="sheetPane" class="studio-pane" data-pane="sheet" aria-label="Sheet">
             <div class="studio-pane-strip" data-pane-strip hidden><span class="studio-pane-tab">Sheet <button type="button" data-pane-close="sheet" data-icon="close" aria-label="Close Sheet pane"></button></span></div>
             <div class="sheet-pane-content">
-              <div id="sheetViewport" class="sheet-viewport">
+              <div id="sheetViewport" class="sheet-viewport" aria-label="Sheet music">
                 <div class="sheet-scene">
                   <div id="paper" class="paper">
                     <div id="scoreEdition" class="paper-caption"></div>
@@ -293,6 +294,7 @@
     <button type="button" data-studio-layout="split-left">Split stack left</button>
     <button type="button" data-studio-layout="split-right">Split stack right</button>
   </div>
+  <div id="studioContextMenu" class="studio-pane-menu chorale-context-surface" role="menu" popover></div>
   <dialog id="studioSettingsDialog" aria-labelledby="studioSettingsTitle">
     <div class="dialog-title"><h2 id="studioSettingsTitle">Settings</h2><button class="icon-button" data-close="studioSettingsDialog" data-icon="close" aria-label="Close"></button></div>
     <label class="studio-setting-row">Hall color <select id="studioHall"><option value="charcoal">Charcoal</option><option value="walnut">Walnut</option><option value="velvet">Velvet</option><option value="conservatory">Conservatory</option></select></label>

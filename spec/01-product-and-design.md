@@ -16,7 +16,11 @@ Build a standalone score library with a landing page, an About page, a reader, a
 
 Follow the Chorale Recital workspace. A full-height icon rail opens Files, Analysis, and editing History. Files contains score creation, import, and searchable browser drafts and bookmarks. The top bar centers the current title, with edit history actions at left and visibility controls for Sheet, ABC code, and Waterfall at right.
 
+Place the main-page link at the top of Studio's sidebar. Main-page links into Studio and Studio's main-page link open a new tab. Switching files inside Studio uses the current tab.
+
 Attach a closeable tab to each pane. The pane launcher offers rows, columns, and split stacks. Concentrate score metadata and zoom controls on the paper, with published study notes in its margin when the active draft matches the reviewed excerpt. Put Measure Source and Raw Source tabs inside the ABC pane. Use the shared score package's written measures for Measure Source and its metadata validators for header edits.
+
+Sheet scrolls independently and follows the active system during playback. Manual scrolling pauses follow briefly. Drag the dividers to resize panes or focus a divider and use the arrow keys. Right-click a measure, file row, or pane tab to open its actions.
 
 Center the playback capsule under the panes. Group play and stop, elapsed time and seek, the measure indicator, speed, and volume. Keep the current browser draft model, catalog links, and downloads available through the workspace.
 
