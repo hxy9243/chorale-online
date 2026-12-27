@@ -108,7 +108,7 @@ let archiveToken = 0;
 let locationToken = 0;
 let pendingSearch, pendingDraft, toastTimer, recording;
 let fileImportToken = 0;
-const maxAbcLength = 250_000;
+const maxAbcLength = 300_000;
 const engravingOptions = { preserveInlineTempo: true };
 const notation = $('notation');
 const sheetFollow = createPlaybackFollow($('sheetViewport'), () => state.mode === 'studio' && Boolean(player?.running));
@@ -1669,7 +1669,7 @@ $('abcFile').addEventListener('change', async () => {
     const { abc, warnings } = isMusicXml ? parseMusicXmlForImport(text) : { abc: text, warnings: [] };
     const source = abc.trimStart();
     if (!source) throw new Error('The score file is empty.');
-    if (source.length > maxAbcLength) throw new Error('Choose a score with up to 250,000 ABC characters.');
+    if (source.length > maxAbcLength) throw new Error('Choose a score with up to 300,000 ABC characters.');
     const name = file.name.replace(/\.(abc|txt|musicxml|xml|mxl)$/i, '');
     const provenance = isMusicXml ? undefined : notationSource(abc, file.name);
     editDraft({ ...newDraft({ name }), abc: source, provenance }, null, { requirePlayable: isMusicXml });
