@@ -2,6 +2,9 @@ import { maxPage } from './catalog.mjs';
 import { collections } from './collections.mjs';
 import { browsePageSize, browseParams, facetKeys, facets } from './discovery-search.mjs';
 import { getResource } from './preview.mjs';
+import { createScoreThumbnail } from './score-thumbnail.mjs';
+
+export const MAX_EXPANDED_SCORES = 20;
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -17,7 +20,7 @@ const link = (className, text, href) => {
 };
 const number = (value) => value.toLocaleString();
 
-function scoreRow({ title, work, subtitle, scope, action, href, start }) {
+function scoreRow({ title, work, subtitle, scope, action, href, start, thumb }) {
   const row = el('li', 'discover-score-row');
   const copy = el('div', 'discover-score-copy');
   copy.append(el('h3', '', title));
@@ -30,8 +33,19 @@ function scoreRow({ title, work, subtitle, scope, action, href, start }) {
   const open = link('button', action, href);
   open.setAttribute('aria-label', action + ' — ' + title);
   actions.append(open);
-  row.append(el('span', 'discover-work-number', work), copy, actions);
+  const leading = thumb ?? el('span', 'discover-work-number', work);
+  row.append(leading, copy, actions);
   return row;
+}
+
+export function visibleCollectionPieces(pieces, limit = MAX_EXPANDED_SCORES) {
+  const items = Array.isArray(pieces) ? pieces : [];
+  const visible = items.slice(0, limit);
+  return {
+    visible,
+    total: items.length,
+    capped: items.length > limit,
+  };
 }
 
 function scopeFor(score, source) {
@@ -72,8 +86,14 @@ export function initLanding(siteUrl, navigateSearch) {
     const scope = scopeFor(score, source);
     const work = score.work || [score.opus && 'Op. ' + score.opus, score.work_number && 'No. ' + score.work_number]
       .filter(Boolean).join(' ');
+    const thumb = createScoreThumbnail({
+      scoreId: reviewed ? score.id : undefined,
+      archiveId: reviewed ? undefined : score.id,
+      available: score.available,
+      getResource,
+    });
     return scoreRow({
-      title: score.title, work, scope,
+      title: score.title, work, scope, thumb,
       subtitle: [score.composer, score.instrument ?? score.instruments, score.period ?? score.era]
         .filter(Boolean).join(' · '),
       action: scope === 'Catalog record' ? 'View record' : 'Open in Studio',
@@ -81,23 +101,127 @@ export function initLanding(siteUrl, navigateSearch) {
     });
   }
 
-  function collectionCard(collection) {
-    const card = link('collection-card', '', siteUrl('collections', { collection: collection.id }));
-    card.dataset.composer = collection.id;
-    const copy = el('div');
-    const name = el('h3');
-    name.append(collection.title.replace(/ Essentials$/, ''), el('br'), 'Essentials');
-    copy.append(el('p', 'collection-category', collection.category), name, el('p', 'collection-copy', collection.blurb));
-    const footer = el('span', 'collection-card-footer');
-    const arrow = el('span', '', '→');
-    arrow.setAttribute('aria-hidden', 'true');
-    footer.append(collection.pieces.length + ' pieces', arrow);
-    card.append(copy, footer);
-    return card;
+  function loadAvailability() {
+    availableRecords ??= getResource('/api/collections/availability').then(async (response) => {
+      if (!response.ok) return new Map();
+      const data = await response.json();
+      return new Map(data.results.map((record) => [record.id, record]));
+    }).catch(() => new Map());
+    return availableRecords;
   }
 
-  $('featuredCards').replaceChildren(...collections.slice(0, 2).map(collectionCard));
-  $('allCollectionCards').replaceChildren(...collections.map(collectionCard));
+  function renderCollectionPieces(rows, collection, availability, eager = false) {
+    const { visible } = visibleCollectionPieces(collection.pieces);
+    rows.replaceChildren(...visible.map((piece, index) => {
+      const archive = availability.get(piece.openmusic);
+      const fallback = new URLSearchParams({ q: piece.query ?? piece.work, composer: collection.composer });
+      const thumb = createScoreThumbnail({
+        scoreId: piece.score,
+        archiveId: archive ? archive.id : piece.openmusic,
+        available: archive ? archive.available : undefined,
+        eager,
+        getResource,
+      });
+      return scoreRow({
+        title: piece.title, work: piece.work, subtitle: piece.instrument, start: index === 0, thumb,
+        scope: piece.score ? 'Reviewed excerpt' : archive ? (archive.available ? 'Archive score' : 'Catalog record') : '',
+        action: piece.score || archive?.available ? 'Open in Studio' : archive ? 'View record' : 'Find editions',
+        href: piece.score ? siteUrl('studio', { score: piece.score })
+          : archive ? siteUrl('studio', { archive: archive.id }) : siteUrl('search', { params: fallback }),
+      });
+    }));
+  }
+
+  function createCollectionGrid(gridEl, panelEl, list, panelPrefix) {
+    let expandedId = null;
+    let expandToken = 0;
+
+    function setExpanded(collectionId) {
+      expandedId = collectionId;
+      for (const btn of gridEl.querySelectorAll('button.collection-card')) {
+        const isCurrent = btn.dataset.composer === expandedId;
+        btn.setAttribute('aria-expanded', String(isCurrent));
+      }
+      if (!expandedId) {
+        panelEl.hidden = true;
+        panelEl.replaceChildren();
+        return;
+      }
+      const collection = list.find(({ id }) => id === expandedId);
+      if (!collection) {
+        panelEl.hidden = true;
+        panelEl.replaceChildren();
+        return;
+      }
+      const currentToken = ++expandToken;
+      const { visible, total, capped } = visibleCollectionPieces(collection.pieces);
+      panelEl.dataset.composer = collection.id;
+      const header = el('header', 'collection-expanded-head');
+      const headCopy = el('div', 'collection-expanded-copy');
+      headCopy.append(
+        el('p', 'collection-category', collection.category),
+        el('h3', '', collection.title),
+        el('p', 'collection-copy', collection.intro),
+      );
+      const headActions = el('div', 'collection-expanded-actions');
+      const composer = new URLSearchParams({ composer: collection.composer });
+      headActions.append(
+        link('discover-link', 'Browse all ' + collection.title.replace(/ Essentials$/, '') + ' scores ↗',
+          siteUrl('search', { params: composer })),
+      );
+      const closeBtn = el('button', 'button collection-close', 'Close');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Close ' + collection.title);
+      closeBtn.addEventListener('click', () => {
+        const trigger = gridEl.querySelector(`button.collection-card[data-composer="${collection.id}"]`);
+        setExpanded(null);
+        trigger?.focus();
+      });
+      headActions.append(closeBtn);
+      header.append(headCopy, headActions);
+
+      const rows = el('ol', 'discover-score-list');
+      const children = [header, rows];
+      if (capped) {
+        children.push(el('p', 'collection-cap-note', `Showing ${visible.length} of ${total}`));
+      }
+      panelEl.replaceChildren(...children);
+      panelEl.hidden = false;
+
+      renderCollectionPieces(rows, collection, new Map(), true);
+      loadAvailability().then((availability) => {
+        if (currentToken === expandToken && expandedId === collection.id && availability.size) {
+          renderCollectionPieces(rows, collection, availability, true);
+        }
+      });
+    }
+
+    function collectionCard(collection) {
+      const card = el('button', 'collection-card');
+      card.type = 'button';
+      card.dataset.composer = collection.id;
+      card.setAttribute('aria-expanded', 'false');
+      card.setAttribute('aria-controls', panelPrefix);
+      const copy = el('div');
+      const name = el('h3');
+      name.append(collection.title.replace(/ Essentials$/, ''), el('br'), 'Essentials');
+      copy.append(el('p', 'collection-category', collection.category), name, el('p', 'collection-copy', collection.blurb));
+      const footer = el('span', 'collection-card-footer');
+      const arrow = el('span', 'collection-card-arrow', '↓');
+      arrow.setAttribute('aria-hidden', 'true');
+      footer.append(collection.pieces.length + ' pieces', arrow);
+      card.append(copy, footer);
+      card.addEventListener('click', () => {
+        setExpanded(expandedId === collection.id ? null : collection.id);
+      });
+      return card;
+    }
+
+    gridEl.replaceChildren(...list.map(collectionCard));
+  }
+
+  createCollectionGrid($('featuredCards'), $('featuredCollectionPanel'), collections.slice(0, 2), 'featuredCollectionPanel');
+  createCollectionGrid($('allCollectionCards'), $('allCollectionPanel'), collections, 'allCollectionPanel');
 
   async function showCollection(slug) {
     const request = ++token;
@@ -121,30 +245,14 @@ export function initLanding(siteUrl, navigateSearch) {
       link('discover-link', 'Browse all ' + collection.title.replace(/ Essentials$/, '') + ' scores ↗',
         siteUrl('search', { params: composer })));
     const rows = el('ol', 'discover-score-list');
-    details.replaceChildren(back, banner, readingOrder, rows);
+    const { visible, total, capped } = visibleCollectionPieces(collection.pieces);
+    const children = [back, banner, readingOrder, rows];
+    if (capped) children.push(el('p', 'collection-cap-note', `Showing ${visible.length} of ${total}`));
+    details.replaceChildren(...children);
 
-    function showPieces(availability) {
-      rows.replaceChildren(...collection.pieces.map((piece, index) => {
-        const archive = availability.get(piece.openmusic);
-        const fallback = new URLSearchParams({ q: piece.query ?? piece.work, composer: collection.composer });
-        return scoreRow({
-          title: piece.title, work: piece.work, subtitle: piece.instrument, start: index === 0,
-          scope: piece.score ? 'Reviewed excerpt' : archive ? (archive.available ? 'Archive score' : 'Catalog record') : '',
-          action: piece.score || archive?.available ? 'Open in Studio' : archive ? 'View record' : 'Find editions',
-          href: piece.score ? siteUrl('studio', { score: piece.score })
-            : archive ? siteUrl('studio', { archive: archive.id }) : siteUrl('search', { params: fallback }),
-        });
-      }));
-    }
-
-    showPieces(new Map());
-    availableRecords ??= getResource('/api/collections/availability').then(async (response) => {
-      if (!response.ok) return new Map();
-      const data = await response.json();
-      return new Map(data.results.map((record) => [record.id, record]));
-    }).catch(() => new Map());
-    const availability = await availableRecords;
-    if (request === token && availability.size) showPieces(availability);
+    renderCollectionPieces(rows, collection, new Map());
+    const availability = await loadAvailability();
+    if (request === token && availability.size) renderCollectionPieces(rows, collection, availability);
   }
 
   for (const key of facetKeys) {

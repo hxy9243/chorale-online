@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { JSDOM } from 'jsdom';
 import catalog from '../public/catalog.json' with { type: 'json' };
 import { collections } from '../public/collections.mjs';
 import { browseRecords, discoveryResponse } from '../public/discovery-search.mjs';
+import { MAX_EXPANDED_SCORES, initLanding, visibleCollectionPieces } from '../public/landing.mjs';
+import { extractThumbnailAbc, thumbnailUrlFor } from '../public/score-thumbnail.mjs';
 
 test('editorial collections reference real reviewed editions and unique playable archive selections', () => {
   assert.deepEqual(collections.map(({ id }) => id), ['bach', 'schubert', 'mozart', 'beethoven', 'debussy']);
@@ -62,4 +66,83 @@ test('reviewed editions appear on the first page alongside an archive and in off
   assert.equal(combined.reviewed[0].id, 'bach-bwv846');
   params.set('page', '2');
   assert.deepEqual(discoveryResponse(catalog, params, archive).reviewed, []);
+});
+
+test('visibleCollectionPieces caps expanded editions at 20 scores', () => {
+  assert.equal(MAX_EXPANDED_SCORES, 20);
+  const small = Array.from({ length: 8 }, (_, i) => ({ title: `Piece ${i}` }));
+  assert.deepEqual(visibleCollectionPieces(small), { visible: small, total: 8, capped: false });
+  const large = Array.from({ length: 34 }, (_, i) => ({ title: `Piece ${i}` }));
+  const result = visibleCollectionPieces(large);
+  assert.equal(result.visible.length, 20);
+  assert.equal(result.total, 34);
+  assert.equal(result.capped, true);
+});
+
+test('thumbnail helper builds safe URLs and trims opening bars cleanly', async () => {
+  assert.equal(thumbnailUrlFor({ scoreId: 'bach-bwv846' }), '/scores/bach-bwv846.abc');
+  assert.equal(thumbnailUrlFor({ archiveId: 'abc123', available: true }), '/api/archive/abc123/abc');
+  assert.equal(thumbnailUrlFor({ archiveId: 'abc123' }), '/api/archive/abc123/abc');
+  assert.equal(thumbnailUrlFor({ archiveId: 'abc123', available: false }), null);
+
+  const bwv846 = await readFile(new URL('../public/scores/bach-bwv846.abc', import.meta.url), 'utf8');
+  const excerpt = extractThumbnailAbc(bwv846);
+  assert.match(excerpt, /^X:1$/m);
+  assert.match(excerpt, /^K:C$/m);
+  assert.doesNotMatch(excerpt, /^T:/m);
+  assert.doesNotMatch(excerpt, /^N:/m);
+  assert.match(excerpt, /\[V:R\]/);
+  assert.match(excerpt, /\[V:B\]/);
+  assert.doesNotMatch(excerpt, /\[V:M\]/);
+
+  const ode = await readFile(new URL('../public/scores/beethoven-op125.abc', import.meta.url), 'utf8');
+  const odeExcerpt = extractThumbnailAbc(ode);
+  assert.match(odeExcerpt, /^K:D clef=bass$/m);
+  assert.equal((odeExcerpt.match(/\|/g) ?? []).length, 3);
+});
+
+test('clicking an edition card expands inline with aria-expanded and thumbnails without navigating', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://localhost:4178/' });
+  const prevDocument = globalThis.document;
+  const prevWindow = globalThis.window;
+  const prevPreview = globalThis.choralePreview;
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+  globalThis.choralePreview = {
+    catalog,
+    scores: { 'bach-bwv846': 'X:1\nM:4/4\nL:1/4\nK:C\nC D E F | G A B c |' },
+    archive: { info: null, records: [] },
+  };
+  let navigated = 0;
+  try {
+    initLanding(
+      (page, opts = {}) => `/${page}${opts.score ? `?score=${opts.score}` : ''}`,
+      () => { navigated++; },
+    );
+    const card = dom.window.document.querySelector('#featuredCards button.collection-card[data-composer="bach"]');
+    const panel = dom.window.document.getElementById('featuredCollectionPanel');
+    assert.ok(card, 'Edition card should be a button');
+    assert.equal(card.getAttribute('aria-expanded'), 'false');
+    assert.equal(panel.hidden, true);
+
+    card.click();
+    assert.equal(navigated, 0);
+    assert.equal(card.getAttribute('aria-expanded'), 'true');
+    assert.equal(panel.hidden, false);
+    const rows = panel.querySelectorAll('.discover-score-row');
+    assert.equal(rows.length, 8);
+    assert.equal(panel.querySelectorAll('.score-thumb').length, 8);
+    assert.equal(dom.window.location.pathname, '/');
+
+    // Clicking again collapses inline.
+    card.click();
+    assert.equal(card.getAttribute('aria-expanded'), 'false');
+    assert.equal(panel.hidden, true);
+  } finally {
+    globalThis.document = prevDocument;
+    globalThis.window = prevWindow;
+    globalThis.choralePreview = prevPreview;
+    dom.window.close();
+  }
 });
