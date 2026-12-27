@@ -15,9 +15,10 @@ import { initStudio } from './studio.mjs';
 import { contextPoint, createStudioContextMenu, isContextKey } from './studio-menu.mjs';
 import { createPlaybackFollow } from './vendor/chorale-workspace/workspace.mjs';
 import {
-  createMeasureHighlights, installMeasureHitAreas, resolveClickedMeasure,
+  createMeasureHighlights, installChunkMeasureHitAreas, installMeasureHitAreas, resolveClickedMeasure,
   resolveMeasureFromClientXY, updateMeasureHitAreaSelection,
 } from './score-highlight.mjs';
+import { mountProgressiveScore } from './progressive-score.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
 import { archiveSource, editionSource, notationSource, sourceUrl } from './score-source.mjs';
 import {
@@ -96,6 +97,7 @@ let audio;
 let player;
 let waterfall;
 let renderHighlights;
+let progressiveScore = null;
 let cleanupSheetClicks;
 let hitAreaJustHandled = false;
 let hitAreasInstalled = false;
@@ -958,6 +960,8 @@ function editDraft(draft, origin, { requirePlayable = false } = {}) {
 function resetScore() {
   playToken++;
   if (player) player.load({ notes: [], duration: 0 });
+  progressiveScore?.disconnect();
+  progressiveScore = null;
   cleanupSheetClicks?.();
   cleanupSheetClicks = undefined;
   hitAreaJustHandled = false;
@@ -1010,31 +1014,65 @@ function drawScore(raw) {
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
   // Studio puts score metadata on the paper above the engraving.
   const studioDisplay = state.mode === 'studio' ? display.replace(/^[TC]:[^\n]*(?:\n|$)/gm, '') : display;
-  const tunes = renderEngravedScore(notation, studioDisplay, {
+  const clickListener = (element, _tuneNumber, classes, analysis) => {
+    if (hitAreaJustHandled) return;
+    const timing = state.timeline?.events.find((event) => event.startChar === element?.startChar
+      || event.startCharArray?.includes(element?.startChar));
+    if (timing) {
+      const playbackMeasure = (timing.measureNumber ?? 0) + 1;
+      const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
+      seekTo(timing.time);
+      if (state.mode === 'studio') {
+        const offset = measureMapping?.firstMeasureNumber ?? 1;
+        const displayMeasure = measure ?? playbackMeasure - 1 + offset;
+        studio.selectMeasure(displayMeasure - offset + 1, state.loop?.measure === playbackMeasure);
+      }
+      if (measure !== null) updateMeasureHitAreaSelection(notation, measure);
+      return;
+    }
+    const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
+    if (measure !== null) focusMeasure(measure);
+  };
+  const renderOptions = {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     ...DEFAULT_SCORE_ENGRAVING_OPTIONS,
     foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
-    clickListener(element, _tuneNumber, classes, analysis) {
-      if (hitAreaJustHandled) return;
-      const timing = state.timeline?.events.find((event) => event.startChar === element?.startChar
-        || event.startCharArray?.includes(element?.startChar));
-      if (timing) {
-        const playbackMeasure = (timing.measureNumber ?? 0) + 1;
-        const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
-        seekTo(timing.time);
-        if (state.mode === 'studio') {
-          const offset = measureMapping?.firstMeasureNumber ?? 1;
-          const displayMeasure = measure ?? playbackMeasure - 1 + offset;
-          studio.selectMeasure(displayMeasure - offset + 1, state.loop?.measure === playbackMeasure);
-        }
-        if (measure !== null) updateMeasureHitAreaSelection(notation, measure);
-        return;
-      }
-      const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
-      if (measure !== null) focusMeasure(measure);
+    clickListener,
+  };
+  const registerSystemEvents = (events) => {
+    for (const event of events) {
+      const svg = eventSvg(event);
+      if (!svg || !Number.isFinite(event.left)) continue;
+      if (!state.systems.has(svg)) state.systems.set(svg, []);
+      state.systems.get(svg).push(event);
+    }
+  };
+  const progressive = mountProgressiveScore(notation, studioDisplay, {
+    viewport: $('sheetViewport'),
+    renderOptions,
+    engravingOptions,
+    onChunkRendered(chunkState, events) {
+      registerSystemEvents(events);
+      const installed = installChunkMeasureHitAreas(chunkState.el, measureMapping, (measure, barIndex) => {
+        hitAreaJustHandled = true;
+        focusMeasure(measure, barIndex);
+      });
+      if (installed) hitAreasInstalled = true;
     },
-  }, engravingOptions);
+  });
+  if (progressive) {
+    progressiveScore = progressive;
+    measureMapping = progressive.timeline.measureMapping;
+    renderHighlights = createMeasureHighlights(notation, measureMapping);
+    state.timeline = progressive.timeline;
+    player?.load(progressive.timeline);
+    waterfall = new WaterfallCanvasRenderer(progressive.timeline.notes);
+    updateTransport();
+    updateFrame();
+    return true;
+  }
+  const tunes = renderEngravedScore(notation, studioDisplay, renderOptions, engravingOptions);
   const [tune] = tunes;
   if (!tune) return false;
   const timeline = scoreTimeline(tune);
@@ -1051,12 +1089,7 @@ function drawScore(raw) {
     hitAreaJustHandled = true;
     focusMeasure(measure, barIndex);
   });
-  for (const event of timeline.events) {
-    const svg = eventSvg(event);
-    if (!svg || !Number.isFinite(event.left)) continue;
-    if (!state.systems.has(svg)) state.systems.set(svg, []);
-    state.systems.get(svg).push(event);
-  }
+  registerSystemEvents(timeline.events);
   state.timeline = timeline;
   player?.load(timeline);
   waterfall = new WaterfallCanvasRenderer(timeline.notes);
@@ -1109,6 +1142,10 @@ function markAnnotations(measure) {
 function focusMeasure(measure, barIndex) {
   const timeline = state.timeline;
   if (!timeline) return;
+  if (progressiveScore) {
+    if (Number.isInteger(barIndex)) progressiveScore.ensureBarRendered(barIndex);
+    else progressiveScore.ensureMeasureRendered(measure);
+  }
   const mapping = timeline.measureMapping;
   const barIndexes = Number.isInteger(barIndex)
     ? [barIndex]
@@ -1136,6 +1173,7 @@ function focusMeasure(measure, barIndex) {
 }
 
 function jumpMeasure(measure) {
+  progressiveScore?.ensureMeasureRendered(measure);
   const entry = state.timeline?.measures.find((event) => event.measureNumber + 1 === measure)
     ?? state.timeline?.events.find((event) => event.measureNumber + 1 === measure);
   if (entry) seekTo(entry.time);
@@ -1267,16 +1305,30 @@ new ResizeObserver(paintWaterfall).observe($('pianoStage'));
 new ResizeObserver(() => {
   if ($('sheetPane').hidden || !state.timeline) return;
   if (!hitAreasInstalled) {
-    hitAreasInstalled = installMeasureHitAreas(notation, state.timeline.measureMapping, (measure, barIndex) => {
-      hitAreaJustHandled = true;
-      focusMeasure(measure, barIndex);
-    });
+    if (progressiveScore) {
+      for (const chunk of progressiveScore.chunks) {
+        if (!chunk.rendered) continue;
+        const ok = installChunkMeasureHitAreas(chunk.el, state.timeline.measureMapping, (measure, barIndex) => {
+          hitAreaJustHandled = true;
+          focusMeasure(measure, barIndex);
+        });
+        if (ok) hitAreasInstalled = true;
+      }
+    } else {
+      hitAreasInstalled = installMeasureHitAreas(notation, state.timeline.measureMapping, (measure, barIndex) => {
+        hitAreaJustHandled = true;
+        focusMeasure(measure, barIndex);
+      });
+    }
   }
   if (state.currentEvent >= 0) paintScore(state.timeline.events[state.currentEvent]);
 }).observe($('sheetViewport'));
 
 function updateFrame() {
   if (state.timeline && player) state.position = player.time;
+  if (progressiveScore && player?.running) {
+    progressiveScore.ensureTimeRendered(state.position);
+  }
   $('elapsed').textContent = timeLabel(state.position);
   $('seek').value = state.position;
   if (!state.timeline) {
@@ -1306,6 +1358,7 @@ function seekTo(time) {
     updateMeasureHitAreaSelection(notation, null);
   }
   state.position = Math.max(0, Math.min(time, state.timeline?.duration ?? 0));
+  progressiveScore?.ensureTimeRendered(state.position);
   player?.seek(state.position);
   updateTransport();
   updateFrame();

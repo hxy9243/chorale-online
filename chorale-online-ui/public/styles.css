@@ -101,6 +101,8 @@ svg.icon{width:17px;height:17px;flex:none}
 .paper-caption{font:10px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--paper-muted);padding-bottom:16px;display:flex;justify-content:space-between;gap:15px}
 .paper-foot{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--paper-rule);padding-top:11px;margin-top:15px;color:var(--paper-muted);font-size:10px}
 #notation svg{display:block;max-width:100%;height:auto}
+#notation .score-system-chunk{content-visibility:auto}
+#notation .score-system-placeholder{background:repeating-linear-gradient(to bottom,transparent 0,transparent 18px,color-mix(in srgb,var(--paper-rule) 45%,transparent) 18px,color-mix(in srgb,var(--paper-rule) 45%,transparent) 19px);opacity:.28;border-radius:2px}
 #notation .abcjs-note,#notation .abcjs-rest{cursor:pointer}
 #notation .score-active{fill:#a83f28;color:#a83f28}
 #notation .score-active path{fill:#a83f28}
