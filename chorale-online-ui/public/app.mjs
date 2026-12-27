@@ -2,6 +2,7 @@ import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from '
 import { exportMusicXml } from './musicxml.mjs';
 import {
   computeScoreMeasureMapping,
+  DEFAULT_SCORE_ENGRAVING_OPTIONS,
   extractMusicXml, generateScorePdfHtml, parseMusicXmlForImport,
   printScoreHtml, renderEngravedScore, WaterfallCanvasRenderer,
   updateAbcHeaderMetadata,
@@ -1012,7 +1013,8 @@ function drawScore(raw) {
   const studioDisplay = state.mode === 'studio' ? display.replace(/^[TC]:[^\n]*(?:\n|$)/gm, '') : display;
   const tunes = renderEngravedScore(notation, studioDisplay, {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
-    staffwidth: 690, foregroundColor: '#1e1d1a',
+    ...DEFAULT_SCORE_ENGRAVING_OPTIONS,
+    foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
     clickListener(element, _tuneNumber, classes, analysis) {
       if (hitAreaJustHandled) return;
