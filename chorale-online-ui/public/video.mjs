@@ -113,6 +113,8 @@ export async function recordVideo({ audio, timeline, rate, score, notation, view
   let frame = 0;
   let started = false;
   try {
+    player.load(timeline);
+    player.setRate(rate);
     await player.prepare();
     signal.throwIfAborted();
     return await new Promise((success, failure) => {
@@ -139,8 +141,6 @@ export async function recordVideo({ audio, timeline, rate, score, notation, view
         else success(new Blob(chunks, { type: 'video/webm' }));
       };
       signal.addEventListener('abort', stop, { once: true });
-      player.load(timeline);
-      player.setRate(rate);
       recorder.start(250);
       player.start();
       started = true;

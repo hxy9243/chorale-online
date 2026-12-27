@@ -7,7 +7,7 @@ import { JSDOM } from 'jsdom';
 import { catalogResponse, clampLimit, clampPage, shuffleCatalog } from '../public/catalog.mjs';
 import { exportMusicXml } from '../public/musicxml.mjs';
 import { parseMusicXmlForImport } from '../public/vendor/chorale-score.mjs';
-import { scoreTimeline } from '../public/music.mjs';
+import { CHORALE_SOUNDFONT_URL, CHORALE_SOUNDFONT_VOLUME, Player, scoreTimeline } from '../public/music.mjs';
 
 const { window } = new JSDOM('');
 globalThis.window = window;
@@ -105,8 +105,94 @@ test('playback ignores chord-symbol accompaniment while retaining written chords
   ].join('\n');
   const [tune] = abcjs.parseOnly(abc);
   tune.setTiming = () => [];
-  const { notes } = scoreTimeline(tune);
+  const { notes, audio } = scoreTimeline(tune);
   assert.deepEqual(Array.from(notes, ({ midiPitch }) => midiPitch).sort((a, b) => a - b), [43, 48, 60, 64, 67, 67]);
   assert.equal(new Set(notes.map(({ voice }) => voice)).size, 2);
   assert.ok(tune.setUpAudio().tracks.flat().filter(({ cmd }) => cmd === 'note').length > notes.length);
+  assert.equal(audio.sequence.tracks.flat().filter(({ cmd }) => cmd === 'note').length, notes.length);
+});
+
+test('Player uses Chorale soundfont settings and preserves pitch via rate-scaled prime', async () => {
+  const calls = [];
+  const started = [];
+  const makeGain = () => ({
+    gain: { value: 1, setTargetAtTime() {} },
+    connect() {},
+    disconnect() {},
+  });
+  const audioContext = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    async resume() {},
+    createGain: makeGain,
+    createBufferSource: () => ({
+      buffer: null,
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start(...args) { started.push(args); },
+      stop() {},
+    }),
+  };
+  const buffer = { duration: 4.2 };
+  class FakeCreateSynth {
+    async init(args) {
+      calls.push(args);
+      return { loaded: ['acoustic_grand_piano:C4'], cached: [], error: [] };
+    }
+    async prime() {}
+    getAudioBuffer() { return buffer; }
+  }
+  const [tune] = abcjs.parseOnly('X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\n"C"C4 |]');
+  tune.setTiming = () => [];
+  const timeline = scoreTimeline(tune);
+  const player = new Player(audioContext, audioContext.destination, { CreateSynth: FakeCreateSynth });
+  player.load(timeline);
+  player.setRate(1.5);
+  await player.prepare();
+  player.start();
+  player.dispose();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.soundFontUrl, CHORALE_SOUNDFONT_URL);
+  assert.equal(calls[0].options.soundFontVolumeMultiplier, CHORALE_SOUNDFONT_VOLUME);
+  assert.deepEqual(calls[0].options.pan, [0]);
+  assert.equal(calls[0].options.chordsOff, true);
+  assert.ok(Math.abs(calls[0].millisecondsPerMeasure - timeline.audio.millisecondsPerMeasure / 1.5) < 1e-6);
+  assert.equal(calls[0].visualObj.setUpAudio(), timeline.audio.sequence);
+  assert.equal(started.length, 1);
+});
+
+test('Player falls back to local grand piano when CreateSynth silently loads no notes', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchedUrl = null;
+  globalThis.fetch = async (url) => {
+    fetchedUrl = url;
+    return { ok: true, async arrayBuffer() { return new ArrayBuffer(8); } };
+  };
+  try {
+    const audioContext = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      async resume() {},
+      async decodeAudioData() { return { duration: 150 }; },
+      createGain: () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} }),
+    };
+    class EmptyCreateSynth {
+      async init() { return { loaded: [], cached: [], error: [] }; }
+      async prime() { throw new Error('should not prime empty cache'); }
+    }
+    const [tune] = abcjs.parseOnly('X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nC4 |]');
+    tune.setTiming = () => [];
+    const player = new Player(audioContext, audioContext.destination, { CreateSynth: EmptyCreateSynth });
+    player.load(scoreTimeline(tune));
+    await player.prepare();
+    assert.equal(player.useFallback, true);
+    assert.equal(fetchedUrl, '/assets/grand-piano.mp3');
+    player.dispose();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
