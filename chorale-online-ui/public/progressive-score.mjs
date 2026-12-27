@@ -143,7 +143,11 @@ export function splitAbcIntoSystemChunks(
     }
     baseHeaderNoMeasureNb.push(line);
     if (!/^Q:/i.test(line)) {
-      laterHeaderLines.push(line);
+      // Avoid repeating full instrument names on every lazy chunk's first system.
+      const laterLine = /^V:/i.test(line)
+        ? line.replace(/\s+(?:s?nm)="(?:\\.|[^"\\])*"/gi, '')
+        : line;
+      laterHeaderLines.push(laterLine);
     }
   }
 
@@ -222,6 +226,7 @@ export function splitAbcIntoSystemChunks(
       barOffset,
       barEnd,
       barCount: barEnd - barOffset,
+      suppressInitialMeter: !isFirst && stateSnapshots[startLine].every((s) => s.meter === headerMeter),
       abc: parts.join('\n'),
     });
   }
@@ -526,6 +531,13 @@ export function mountProgressiveScore(
     if (!chunkTune) return false;
 
     remapChunkClasses(mount, st.barOffset, st.startLine);
+    if (st.suppressInitialMeter) {
+      const firstSvg = mount.querySelector('svg');
+      firstSvg?.querySelectorAll('.abcjs-time-signature').forEach((el) => {
+        el.setAttribute('visibility', 'hidden');
+        el.setAttribute('aria-hidden', 'true');
+      });
+    }
     st.tune = chunkTune;
     renderedCount += 1;
 
