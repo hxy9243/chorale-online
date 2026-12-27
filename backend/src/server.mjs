@@ -189,6 +189,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const localArchivePath = fileURLToPath(new URL('../../.state/archive.sqlite', import.meta.url));
   const archive = database ? null : openArchive(process.env.CHORALE_ARCHIVE ?? localArchivePath);
   const port = Number(process.env.PORT || 4178);
+  let archiveStatus;
+  if (database) {
+    try {
+      const { rows: [info] } = await pool.query('SELECT source, count FROM archive_info');
+      archiveStatus = info
+        ? `Archive backend: Postgres (${info.source}/${info.count})`
+        : 'WARN Archive backend: Postgres connected but archive_info is empty';
+    } catch (error) {
+      archiveStatus = `WARN Archive backend: Postgres unavailable (${error.code || 'connection error'})`;
+    }
+  } else if (archive?.info) {
+    archiveStatus = `WARN Archive backend: SQLite fallback (${archive.info.source}/${archive.info.count}) — DATABASE_URL not set`;
+  } else {
+    archiveStatus = 'WARN Archive backend: curated-only — DATABASE_URL not set';
+  }
   const server = await createAppServer({ database, archive });
-  server.listen(port, host, () => console.log('Chorale Online · http://' + host + ':' + server.address().port));
+  server.listen(port, host, () => {
+    console.log('Chorale Online · http://' + host + ':' + server.address().port);
+    console.log(archiveStatus);
+  });
 }

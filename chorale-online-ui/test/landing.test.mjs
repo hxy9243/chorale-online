@@ -4,18 +4,31 @@ import catalog from '../public/catalog.json' with { type: 'json' };
 import { collections } from '../public/collections.mjs';
 import { browseRecords, discoveryResponse } from '../public/discovery-search.mjs';
 
-test('editorial collections reference real reviewed editions and unique archive selections', () => {
-  assert.deepEqual(collections.map(({ pieces }) => pieces.length), [7, 8, 4, 5, 4]);
-  const seen = new Set();
+test('editorial collections reference real reviewed editions and unique playable archive selections', () => {
+  assert.deepEqual(collections.map(({ id }) => id), ['bach', 'schubert', 'mozart', 'beethoven', 'debussy']);
+  assert.deepEqual(collections.map(({ pieces }) => pieces.length), [8, 8, 5, 7, 6]);
+  const seenScores = new Set();
+  const seenArchive = new Set();
   for (const { composer, pieces } of collections) {
     for (const piece of pieces) {
-      if (piece.score) assert.equal(catalog.find(({ id }) => id === piece.score)?.composer, composer);
+      assert.ok(piece.score || piece.openmusic, `Collection entry "${piece.title}" must resolve to a reviewed score or archive ID`);
+      if (piece.score) {
+        const reviewed = catalog.find(({ id }) => id === piece.score);
+        assert.ok(reviewed, `Missing catalog.json score "${piece.score}"`);
+        assert.equal(reviewed.composer, piece.composer ?? composer);
+        assert.ok(!seenScores.has(piece.score));
+        seenScores.add(piece.score);
+      }
       if (piece.openmusic) {
         assert.match(piece.openmusic, /^[a-f0-9]{32}$/);
-        assert.ok(!seen.has(piece.openmusic));
-        seen.add(piece.openmusic);
+        assert.ok(!seenArchive.has(piece.openmusic));
+        seenArchive.add(piece.openmusic);
       }
     }
+  }
+  // Every reviewed excerpt in catalog.json should be featured in a curated collection.
+  for (const entry of catalog) {
+    assert.ok(seenScores.has(entry.id), `Reviewed score "${entry.id}" missing from curated collections`);
   }
 });
 

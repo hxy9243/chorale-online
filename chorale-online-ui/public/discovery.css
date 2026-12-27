@@ -68,7 +68,7 @@ body.discovery {
   --cover: #e8d4b7; --cover-rule: #af936e; --cover-ink: #2b2014; --cover-muted: #4b3926;
   border: 1px solid var(--cover-rule); background: var(--cover); color: var(--cover-ink);
 }
-[data-composer="chopin"] { --cover: #d4dbc6; --cover-rule: #9aa688; --cover-ink: #1f281e; --cover-muted: #364135; }
+[data-composer="schubert"] { --cover: #d4dbc6; --cover-rule: #9aa688; --cover-ink: #1f281e; --cover-muted: #364135; }
 [data-composer="mozart"] { --cover: #dce5e9; --cover-rule: #9aadb7; --cover-ink: #233038; --cover-muted: #424f57; }
 [data-composer="beethoven"] { --cover: #ebd8d0; --cover-rule: #b69a8f; --cover-ink: #35251f; --cover-muted: #533d34; }
 [data-composer="debussy"] { --cover: #e6dfea; --cover-rule: #ae9eb6; --cover-ink: #35283c; --cover-muted: #55465e; }

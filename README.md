@@ -16,13 +16,26 @@ npm ci
 npm start
 ```
 
+`npm start` launches the Node server (`backend/src/server.mjs`), which serves both the frontend UI and `/api/*` endpoints together on `http://127.0.0.1:4178/` (override with `PORT`). At startup it logs which archive backend is active (Postgres, SQLite fallback, or curated-only) without printing credentials.
+
+To debug the backend or frontend separately:
+
+```sh
+# Backend server only (defaults to PORT=4178)
+npm run start-backend
+
+# Standalone UI server (defaults to UI_PORT=4179; optional API proxy)
+npm run start-ui
+API_URL=http://127.0.0.1:4178 UI_PORT=4179 npm run start-ui
+```
+
 Open [the local website](http://127.0.0.1:4178/). Set PORT to use a different local port. The preview binds to loopback.
 
 Discover is at `/`, with `/search`, `/collections`, and collection pages such as `/collections/bach`. About is at `/about`, and Studio is at `/studio`. Reader links use `/?score=…`. On a static host, serve `chorale-online-ui/public/index.html` for these page routes.
 
 ## Landing page catalog
 
-Discover features Bach and Chopin. Collections also lists Mozart, Beethoven, and Debussy, with a suggested reading order for each. Entries link to a reviewed excerpt, an identified record in the local OpenMusic archive, or a search for editions of that work.
+Discover features Bach and Schubert. Collections also lists Mozart, Beethoven, and Debussy, with a suggested reading order for each. Every entry links directly to a reviewed excerpt in `catalog.json` or a verified playable score in the Postgres archive.
 
 Search combines title, composer, or work number with Instrument, Composer, Genre & form, and Era filters. Results distinguish reviewed excerpts, archive scores, and catalog records. The filters and page number are shareable in the URL. With no archive connected, search uses `chorale-online-ui/public/catalog.json`.
 

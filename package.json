@@ -9,6 +9,8 @@
   "workspaces": ["backend", "chorale-online-ui"],
   "scripts": {
     "start": "node --env-file-if-exists=.env backend/src/server.mjs",
+    "start-backend": "node --env-file-if-exists=.env backend/src/server.mjs",
+    "start-ui": "node --env-file-if-exists=.env chorale-online-ui/scripts/serve-ui.mjs",
     "import:archive": "node --env-file-if-exists=.env backend/scripts/import-archive.mjs",
     "test": "npm test --workspaces",
     "vendor:score": "node chorale-online-ui/scripts/vendor-chorale.mjs score",
