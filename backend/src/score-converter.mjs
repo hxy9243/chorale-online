@@ -1,4 +1,4 @@
-import { convertMusicXmlToAbc } from '@educandu/abc-tools';
+import { parseMusicXmlForImport } from 'chorale-online-ui/score';
 import JSZip from 'jszip';
 import { DOMParser } from 'linkedom/worker';
 import { SaxesParser } from 'saxes';
@@ -67,9 +67,6 @@ export async function musicXmlToAbc(buffer, meta = {}) {
   if (!['score-partwise', 'score-timewise'].includes(root?.localName)) {
     throw new Error('Expected a MusicXML score document.');
   }
-  const converted = withXmlWindow({ DOMParser }, () => convertMusicXmlToAbc(xmlContent));
-  if (typeof converted.result !== 'string' || !converted.result.trim()) {
-    throw new Error('MusicXML conversion did not produce ABC notation.');
-  }
-  return ensureAbcHeaders(converted.result, meta);
+  const { abc } = withXmlWindow({ DOMParser }, () => parseMusicXmlForImport(xmlContent, { cache: false }));
+  return ensureAbcHeaders(abc, meta);
 }

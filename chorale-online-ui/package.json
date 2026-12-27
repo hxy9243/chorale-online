@@ -10,6 +10,7 @@
     "./discovery-search": "./public/discovery-search.mjs",
     "./musicxml": "./public/musicxml.mjs",
     "./routes": "./public/routes.mjs",
+    "./score": "./public/vendor/chorale-score.mjs",
     "./score-source": "./public/score-source.mjs"
   },
   "scripts": {

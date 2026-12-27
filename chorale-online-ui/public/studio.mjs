@@ -1,5 +1,5 @@
 import {
-  buildScoreTiming, createVoiceResolver, parseAbcHeaderMetadata, prepareAbcWithMap,
+  buildScoreTiming, createVoiceResolver, parseAbcHeaderMetadata, parseCompatibleAbc, prepareAbcWithMap,
   updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './vendor/chorale-score.mjs';
 import {
@@ -53,7 +53,7 @@ const fields = {
 
 export function measureSource(abc, parseOnly) {
   const { prepared, toOriginalOffset } = prepareAbcWithMap(abc);
-  const tunes = parseOnly(prepared);
+  const tunes = parseCompatibleAbc(prepared, parseOnly);
   if (tunes.length !== 1) throw new Error('Measure Source requires one ABC tune.');
   const timing = buildScoreTiming(tunes[0], { voiceIdFor: createVoiceResolver(abc, toOriginalOffset) });
   const measures = new Map(timing.measures.map(({ measure }) => [measure, { number: measure, voices: new Map() }]));

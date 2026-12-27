@@ -6,6 +6,6 @@ The reader keeps browser transport controls and WebM encoding in the UI. The sha
 
 Studio, the standalone preview, and the backend's rate-limited downloads all use the same MusicXML export and edition credit logic. The backend supplies the XML DOM through JSDOM when generating a download.
 
-Studio uses the package's structure APIs to map Measure Source cells to raw ABC, its editing APIs to update metadata, and its engraving geometry to position measure highlights. Online vendors `@chorale/score@0.3.0` from Chorale's `define-libraries` branch at `014c438`. Studio also uses Chorale's Recital tokens from `ddd2bb1`. The shared score license notice includes Chorale's MIT license.
+Studio uses the package's structure APIs to map Measure Source cells to raw ABC, its editing APIs to update metadata, and its engraving geometry to position measure highlights. Online vendors `@chorale/score@0.3.1` from Chorale commit `5da089c` on `define-libraries`. Studio, the reader, thumbnails, and print use its shared engraving. The archive server uses the same MusicXML importer as Desktop and supplies headless XML validation and edition metadata. Studio also uses Chorale's Recital tokens from `ddd2bb1`. The shared score license notice includes Chorale's MIT license.
 
 Online vendors `@chorale/workspace@0.2.0` from Chorale commit `014c438`. Desktop Chorale uses the same CSS and browser functions for pane dividers and snapping, scroll viewports, sheet wheel zoom, playback follow, and context-menu placement. Online supplies its own pane state, file actions, and playback cursor.

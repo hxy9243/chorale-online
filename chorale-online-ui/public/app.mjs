@@ -2,8 +2,8 @@ import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from '
 import { exportMusicXml } from './musicxml.mjs';
 import {
   computeScoreMeasureMapping,
-  extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
-  parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
+  extractMusicXml, generateScorePdfHtml, parseMusicXmlForImport,
+  printScoreHtml, renderEngravedScore, WaterfallCanvasRenderer,
   updateAbcHeaderMetadata,
 } from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
@@ -1009,7 +1009,7 @@ function drawScore(raw) {
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
   // Studio puts score metadata on the paper above the engraving.
   const studioDisplay = state.mode === 'studio' ? display.replace(/^[TC]:[^\n]*(?:\n|$)/gm, '') : display;
-  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(studioDisplay, engravingOptions), {
+  const tunes = renderEngravedScore(notation, studioDisplay, {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     staffwidth: 690, foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
@@ -1032,10 +1032,9 @@ function drawScore(raw) {
       const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
       if (measure !== null) focusMeasure(measure);
     },
-  });
+  }, engravingOptions);
   const [tune] = tunes;
   if (!tune) return false;
-  hideSyntheticTupletRests(studioDisplay, tunes, { ...engravingOptions, engraving: true });
   const timeline = scoreTimeline(tune);
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     if (state.mode !== 'studio') notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));

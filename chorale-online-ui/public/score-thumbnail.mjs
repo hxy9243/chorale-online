@@ -1,4 +1,4 @@
-import { prepareAbcForEngraving } from './vendor/chorale-score.mjs';
+import { renderEngravedScore } from './vendor/chorale-score.mjs';
 
 const MAX_CONCURRENT_FETCHES = 3;
 const MAX_THUMBNAIL_BARS = 3;
@@ -13,10 +13,6 @@ let activeFetches = 0;
 let cooldownUntil = 0;
 let cooldownTimer = null;
 let sharedObserver = null;
-
-const engravingOptions = {
-  hideSyntheticTupletRests: true,
-};
 
 function takeOpeningBars(body, maxBars) {
   const cleaned = body
@@ -177,13 +173,7 @@ function renderInto(container, rawAbc) {
   host.className = 'score-thumb-svg';
   container.replaceChildren(host);
   try {
-    let prepared = excerpt;
-    try {
-      prepared = prepareAbcForEngraving(excerpt, engravingOptions);
-    } catch {
-      prepared = excerpt;
-    }
-    const tunes = window.ABCJS.renderAbc(host, prepared, {
+    const tunes = renderEngravedScore(host, excerpt, {
       staffwidth: 220,
       paddingtop: 2,
       paddingbottom: 2,
