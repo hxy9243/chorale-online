@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { measureSource } from '../public/studio.mjs';
+import { alignMeasureSources, applyMeasureEdit, measureSource } from '../public/studio.mjs';
 import {
   clipHighlight, installMeasureHitAreas, resolveClickedMeasure,
   resolveMeasureFromClientXY, updateMeasureHitAreaSelection,
@@ -71,4 +71,25 @@ test('hit area helpers handle hidden notation, point resolution, and selection s
 test('video export strips interactive measure hit areas from cloned SVG', () => {
   const videoSource = readFileSync(new URL('../public/video.mjs', import.meta.url), 'utf8');
   assert.match(videoSource, /querySelectorAll\('\.score-cursor,\.measure-selected,\.abcjs-measure-hit-area'\)/);
+});
+
+test('alignMeasureSources aligns voices by beat onset and separates closing barlines', () => {
+  const abc = 'X:1\nM:4/4\nL:1/4\n%%score (R L)\nV:R\nV:L\nK:C\n'
+    + '[V:R] C2 D2 |\n\n[V:L] E F G A |\n';
+  const model = measureSource(abc, sandbox.ABCJS.parseOnly);
+  const cells = [...model.measures[0].voices.values()];
+  const { onsets, sources } = alignMeasureSources(cells);
+  assert.deepEqual(onsets, [0, 1, 2, 3]);
+  const r = sources.get('R:1');
+  const l = sources.get('L:1');
+  assert.equal(r.barline, '|');
+  assert.equal(l.barline, '|');
+  assert.equal(r.columns[0].trim(), 'C2');
+  assert.equal(r.columns[1].trim(), '');
+  assert.equal(r.columns[2].trim(), 'D2');
+  assert.deepEqual(l.columns.map((c) => c.trim()), ['E', 'F', 'G', 'A']);
+
+  const edited = applyMeasureEdit(abc, cells[0], 'G2 A2 |');
+  assert.match(edited, /\[V:R\] G2 A2 \|/);
+  assert.match(edited, /\[V:L\] E F G A \|/);
 });

@@ -388,12 +388,14 @@ body.is-reordering-scores,body.is-reordering-scores *{cursor:grabbing !important
   gap:8px;
   min-height:0;
   padding:11px 15px;
-  overflow:auto;
+  overflow-x:auto;
+  overflow-y:auto;
+  overscroll-behavior:contain;
 }
 .studio-source-message{padding:7px;color:var(--text);font:13px var(--font-ui)}
 .studio-measure-card{
-  flex:0 0 clamp(180px,33%,355px);
-  min-width:0;
+  flex:0 0 auto;
+  min-width:clamp(160px,22%,280px);
   border:1px solid var(--line);
   border-radius:var(--radius-control);
   overflow:hidden;
@@ -408,18 +410,40 @@ body.is-reordering-scores,body.is-reordering-scores *{cursor:grabbing !important
   background:var(--surface-source);
   font:500 11px var(--font-meta);
 }
+.studio-measure-voice-stack{display:grid}
 .studio-measure-voice{
   display:grid;
-  grid-template-columns:minmax(26px,18%) minmax(0,1fr);
-  gap:6px;
+  grid-column:1 / -1;
+  grid-template-columns:subgrid;
+  align-items:center;
+  gap:0 6px;
+  min-height:26px;
   width:100%;
   padding:2px 7px;
   text-align:left;
   border-top:1px solid var(--line);
   font:12px var(--font-meta);
+  cursor:text;
 }
-.studio-measure-voice:hover{background:var(--surface-wing)}
-.studio-measure-voice strong,.studio-measure-voice span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.studio-measure-voice:hover:not(.is-editing){background:var(--surface-wing)}
+.studio-measure-voice:focus-visible{outline:2px solid var(--signal-context);outline-offset:-2px}
+.studio-measure-voice.is-editing{background:var(--surface-source)}
+.studio-measure-voice-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+.studio-measure-voice-body{display:contents}
+.studio-measure-voice.is-editing .studio-measure-voice-body{display:block;grid-column:2 / -1;min-width:0}
+.studio-measure-beat{white-space:pre}
+.studio-measure-barline{justify-self:end;white-space:nowrap;color:var(--text-muted);padding-left:6px}
+.studio-measure-edit-input{
+  width:100%;
+  min-width:6ch;
+  padding:1px 4px;
+  border:1px solid var(--signal-context);
+  border-radius:var(--radius-chip);
+  background:var(--surface-wing);
+  color:var(--text);
+  font:12px/1.4 var(--font-meta);
+  outline:none;
+}
 .studio-measure-voice[data-voice="0"] strong{color:var(--voice-soprano-night)}
 .studio-measure-voice[data-voice="1"] strong{color:var(--voice-alto-night)}
 .studio-measure-voice[data-voice="2"] strong{color:var(--voice-tenor-night)}

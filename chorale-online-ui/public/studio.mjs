@@ -56,20 +56,84 @@ export function measureSource(abc, parseOnly) {
   const measures = new Map(timing.measures.map(({ measure }) => [measure, { number: measure, voices: new Map() }]));
   for (const [index, { voiceId, entries }] of timing.voices.entries()) {
     const label = voiceId.startsWith('voice-') ? String(index + 1) : voiceId;
-    for (const { element, measure } of entries) {
+    for (const { element, measure, offset, duration } of entries) {
       if (!Number.isInteger(element.startChar) || !Number.isInteger(element.endChar)) continue;
       const start = toOriginalOffset(element.startChar);
       const end = toOriginalOffset(element.endChar);
       if (end <= start || !abc.slice(start, end).trim()) continue;
       const voices = measures.get(measure).voices;
-      const cell = voices.get(voiceId) ?? { label, index, start, end, ranges: [] };
+      const cell = voices.get(voiceId) ?? {
+        id: `${voiceId}:${measure}`,
+        voiceId,
+        label,
+        index,
+        measureNumber: measure,
+        start,
+        end,
+        ranges: [],
+        events: [],
+        closingBarRange: null,
+        editable: true,
+      };
       cell.start = Math.min(cell.start, start);
       cell.end = Math.max(cell.end, end);
       cell.ranges.push({ start, end });
+      const onset = offset && Number.isFinite(offset.num) && offset.den > 0 ? offset.num / offset.den : 0;
+      if (element.el_type === 'bar') {
+        cell.closingBarRange = { start, end };
+      } else {
+        cell.events.push({
+          range: { start, end },
+          start: onset,
+          duration: duration && Number.isFinite(duration.num) && duration.den > 0 ? duration.num / duration.den : 0,
+        });
+      }
       voices.set(voiceId, cell);
     }
   }
+  for (const { voices } of measures.values()) {
+    for (const cell of voices.values()) {
+      while (cell.start < cell.end && /[ \t]/.test(abc[cell.start])) cell.start++;
+      while (cell.end > cell.start && /[ \t]/.test(abc[cell.end - 1])) cell.end--;
+      cell.events.sort((a, b) => a.range.start - b.range.start);
+      cell.text = abc.slice(cell.start, cell.end);
+      // Only allow inline edit when the cell range doesn't span across a newline.
+      cell.editable = cell.end > cell.start && !cell.text.includes('\n');
+    }
+  }
   return { measures: [...measures.values()], voices: timing.voices.length, firstMeasure: timing.mapping.firstMeasureNumber };
+}
+
+export function alignMeasureSources(cells) {
+  const sameOnset = (left, right) => Math.abs(left - right) < 1e-9;
+  const onsets = [0, ...cells.flatMap((cell) => cell.events.map((event) => event.start))]
+    .sort((left, right) => left - right)
+    .filter((start, index, starts) => index === 0 || !sameOnset(start, starts[index - 1]));
+  const sources = new Map(cells.map((cell) => {
+    const columns = onsets.map(() => '');
+    const bodyEnd = cell.closingBarRange?.start ?? cell.end;
+    const text = cell.text ?? '';
+    if (!cell.events.length) {
+      columns[0] = text.slice(0, Math.max(0, bodyEnd - cell.start));
+    } else {
+      cell.events.forEach((event, index) => {
+        const column = onsets.findIndex((start) => sameOnset(start, event.start));
+        const start = index === 0 ? 0 : event.range.start - cell.start;
+        const end = cell.events[index + 1]?.range.start ?? bodyEnd;
+        if (column >= 0) columns[column] += text.slice(Math.max(0, start), Math.max(0, end - cell.start));
+      });
+    }
+    const barline = cell.closingBarRange
+      ? text.slice(Math.max(0, cell.closingBarRange.start - cell.start)).trim()
+      : '';
+    return [cell.id, { columns, barline }];
+  }));
+  return { onsets, sources };
+}
+
+export function applyMeasureEdit(source, cell, nextText) {
+  if (!cell?.editable || cell.start < 0 || cell.end > source.length || cell.end <= cell.start) return source;
+  return source.slice(0, cell.start) + nextText + source.slice(cell.end);
 }
 
 export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLength, openContextMenu }) {
@@ -182,20 +246,82 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     return measureModel;
   }
 
+  let editingCellId = null;
+
+  function commitInlineEdit(cell, nextValue, navigateDelta = 0) {
+    if (editingCellId !== cell.id) return;
+    editingCellId = null;
+    const allCells = [];
+    const model = getMeasures();
+    if (model) {
+      for (const m of model.measures) {
+        for (const c of m.voices.values()) {
+          if (c.editable) allCells.push(c);
+        }
+      }
+    }
+    const nextIndex = navigateDelta !== 0
+      ? allCells.findIndex((c) => c.id === cell.id) + navigateDelta
+      : -1;
+    const targetCellId = nextIndex >= 0 && nextIndex < allCells.length ? allCells[nextIndex].id : null;
+    if (nextValue !== cell.text) {
+      const updated = applyMeasureEdit(score.source, cell, nextValue);
+      if (updated !== score.source) {
+        recordEdit(updated);
+        setAbc(updated);
+        if (targetCellId) {
+          requestAnimationFrame(() => beginInlineEdit(targetCellId));
+        } else {
+          requestAnimationFrame(() => {
+            $('studioMeasureSource').querySelector(`[data-cell-id="${CSS.escape(cell.id)}"]`)?.focus({ preventScroll: true });
+          });
+        }
+        return;
+      }
+    }
+    if (targetCellId) {
+      editingCellId = targetCellId;
+      renderMeasures();
+      requestAnimationFrame(() => {
+        const input = $('studioMeasureSource').querySelector(`[data-cell-id="${CSS.escape(targetCellId)}"] input`);
+        input?.focus({ preventScroll: true });
+        input?.select();
+      });
+    } else {
+      renderMeasures();
+      $('studioMeasureSource').querySelector(`[data-cell-id="${CSS.escape(cell.id)}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function cancelInlineEdit(cellId) {
+    if (editingCellId !== cellId) return;
+    editingCellId = null;
+    renderMeasures();
+    $('studioMeasureSource').querySelector(`[data-cell-id="${CSS.escape(cellId)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function beginInlineEdit(cellId) {
+    editingCellId = cellId;
+    renderMeasures();
+    const input = $('studioMeasureSource').querySelector(`[data-cell-id="${CSS.escape(cellId)}"] input`);
+    input?.focus({ preventScroll: true });
+    input?.select();
+  }
+
   function renderMeasures() {
     const model = getMeasures();
     const list = $('studioMeasureSource');
+    const previousScrollLeft = list.scrollLeft;
     list.replaceChildren();
+    $('studioMeasurePages').hidden = true;
     if (!model?.measures.some(({ voices }) => voices.size)) {
       list.append(h('p', 'studio-source-message', score.source.trim()
         ? 'Open Raw Source to edit this notation.' : 'Open a score or paste ABC in Raw Source.'));
-      $('studioMeasurePages').hidden = true;
       return;
     }
-    const pages = Math.ceil(model.measures.length / measuresPerPage);
-    measurePage = Math.min(measurePage, pages - 1);
-    const start = measurePage * measuresPerPage;
-    for (const { number, voices } of model.measures.slice(start, start + measuresPerPage)) {
+    for (const { number, voices } of model.measures) {
+      const cells = [...voices.values()];
+      const { onsets, sources } = alignMeasureSources(cells);
       const card = h('section', 'studio-measure-card');
       card.dataset.measure = number;
       card.classList.toggle('is-selected', number === selectedMeasure);
@@ -206,30 +332,97 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
         seekMeasure(number - model.firstMeasure + 1);
       });
       card.append(heading);
-      for (const { label, index, start, end, ranges } of voices.values()) {
-        const row = h('button', 'studio-measure-voice');
-        row.type = 'button';
-        row.dataset.voice = index % 6;
-        row.title = `Edit voice ${label} in Raw Source`;
-        const tokens = ranges.sort((a, b) => a.start - b.start)
-          .map((range) => score.source.slice(range.start, range.end).trim());
-        row.append(h('strong', '', label), h('span', '', tokens.join(' ')));
-        row.addEventListener('click', () => {
-          setRaw(true);
-          editor.focus({ preventScroll: true });
-          if (editor.value === score.source) editor.setSelectionRange(start, end);
-        });
-        card.append(row);
+      const stack = h('div', 'studio-measure-voice-stack');
+      stack.style.gridTemplateColumns = `minmax(2.25rem, max-content) repeat(${onsets.length}, max-content) minmax(max-content, 1fr)`;
+      for (const cell of cells) {
+        const { columns, barline } = sources.get(cell.id);
+        const isEditing = editingCellId === cell.id && cell.editable;
+        const row = h('div', 'studio-measure-voice' + (isEditing ? ' is-editing' : ''));
+        row.dataset.voice = cell.index % 6;
+        row.dataset.cellId = cell.id;
+        row.title = cell.editable
+          ? `Click to edit voice ${cell.label}, measure ${number} (Enter to save, Esc to cancel)`
+          : `Voice ${cell.label}, measure ${number} (open Raw Source to edit multiline)`;
+        if (!isEditing && cell.editable) {
+          row.tabIndex = 0;
+          row.setAttribute('role', 'button');
+          row.setAttribute('aria-label', `Edit voice ${cell.label}, measure ${number}`);
+        }
+        row.append(h('strong', 'studio-measure-voice-label', cell.label));
+        const body = h('div', 'studio-measure-voice-body');
+        if (isEditing) {
+          const input = h('input', 'studio-measure-edit-input');
+          input.type = 'text';
+          input.value = cell.text;
+          input.size = Math.max(cell.text.length, 4);
+          input.setAttribute('aria-label', `Edit voice ${cell.label}, measure ${number}`);
+          input.spellcheck = false;
+          input.autocapitalize = 'off';
+          input.autocomplete = 'off';
+          let settled = false;
+          input.addEventListener('keydown', (event) => {
+            if (event.isComposing) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              settled = true;
+              cancelInlineEdit(cell.id);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              settled = true;
+              commitInlineEdit(cell, input.value);
+            } else if (event.key === 'Tab') {
+              event.preventDefault();
+              event.stopPropagation();
+              settled = true;
+              commitInlineEdit(cell, input.value, event.shiftKey ? -1 : 1);
+            }
+          });
+          input.addEventListener('blur', () => {
+            if (settled) return;
+            settled = true;
+            commitInlineEdit(cell, input.value);
+          });
+          body.append(input);
+        } else {
+          for (const value of columns) {
+            body.append(h('span', 'studio-measure-beat', value.trim()));
+          }
+          body.append(h('span', 'studio-measure-barline', barline));
+          if (cell.editable) {
+            row.addEventListener('click', () => {
+              selectMeasure(number - model.firstMeasure + 1);
+              seekMeasure(number - model.firstMeasure + 1);
+              beginInlineEdit(cell.id);
+            });
+            row.addEventListener('keydown', (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              event.stopPropagation();
+              selectMeasure(number - model.firstMeasure + 1);
+              seekMeasure(number - model.firstMeasure + 1);
+              beginInlineEdit(cell.id);
+            });
+          } else {
+            row.addEventListener('click', () => {
+              setRaw(true);
+              editor.focus({ preventScroll: true });
+              if (editor.value === score.source) editor.setSelectionRange(cell.start, cell.end);
+            });
+          }
+        }
+        row.append(body);
+        stack.append(row);
       }
+      card.append(stack);
       list.append(card);
     }
-    $('studioMeasurePages').hidden = pages < 2;
-    $('studioMeasurePage').textContent = `${measurePage + 1} / ${pages}`;
-    $('studioPreviousMeasures').disabled = measurePage === 0;
-    $('studioNextMeasures').disabled = measurePage === pages - 1;
+    if (previousScrollLeft > 0) list.scrollLeft = previousScrollLeft;
   }
 
   function setRaw(raw, focus = false) {
+    if (raw) editingCellId = null;
     rawSource = raw;
     for (const [index, tab] of sourceTabs.entries()) {
       const selected = index === Number(raw);
@@ -506,6 +699,14 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   }
   $('studioPreviousMeasures').addEventListener('click', () => { measurePage--; renderMeasures(); });
   $('studioNextMeasures').addEventListener('click', () => { measurePage++; renderMeasures(); });
+  // Match Chorale's AbcEditor: vertical mouse wheel scrolls the horizontal measure timeline.
+  $('studioMeasureSource').addEventListener('wheel', (event) => {
+    const list = $('studioMeasureSource');
+    const maximum = Math.max(0, list.scrollWidth - list.clientWidth);
+    if (maximum <= 0 || event.ctrlKey || event.metaKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    list.scrollLeft = Math.max(0, Math.min(maximum, list.scrollLeft + event.deltaY));
+    event.preventDefault();
+  }, { passive: false });
   $('studioZoomOut').addEventListener('click', () => setZoom(zoom - 10));
   $('studioZoomIn').addEventListener('click', () => setZoom(zoom + 10));
   $('studioZoomFit').addEventListener('click', () => setZoom(100));
