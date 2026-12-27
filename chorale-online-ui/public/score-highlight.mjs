@@ -86,50 +86,70 @@ export function installMeasureHitAreas(notation, mapping, onSelectMeasure) {
   notation.querySelectorAll('.abcjs-measure-hit-area').forEach((element) => element.remove());
   if (!notation.getClientRects().length) return false;
   const measureCount = getRenderedMeasureCount(notation);
-  const firstMeasureNumber = typeof mapping === 'number' ? mapping : (mapping?.firstMeasureNumber ?? 1);
   const cache = new Map();
-
   for (let index = 0; index < measureCount; index += 1) {
-    const measure = mapping && typeof mapping === 'object' && Array.isArray(mapping.barToMeasure)
-      ? (mapping.barToMeasure[index] ?? (index + firstMeasureNumber))
-      : (index + firstMeasureNumber);
-    for (const { svg, bounds } of measureFragmentsForBar(notation, index, cache)) {
-      const padded = clipHighlight(
-        { x: bounds.x, y: bounds.y - 12, width: bounds.width, height: bounds.height + 24 },
-        svg.viewBox?.baseVal,
-      ) ?? bounds;
-      const hitArea = svg.ownerDocument.createElementNS(svg.namespaceURI, 'rect');
-      hitArea.classList.add('abcjs-measure-hit-area');
-      hitArea.dataset.measure = String(measure);
-      hitArea.dataset.bar = String(index);
-      hitArea.setAttribute('x', String(padded.x));
-      hitArea.setAttribute('y', String(padded.y));
-      hitArea.setAttribute('width', String(padded.width));
-      hitArea.setAttribute('height', String(padded.height));
-      hitArea.setAttribute('rx', '6');
-      hitArea.setAttribute('fill', 'transparent');
-      hitArea.setAttribute('stroke', 'none');
-      hitArea.setAttribute('role', 'button');
-      hitArea.setAttribute('tabindex', '0');
-      hitArea.setAttribute('aria-label', `Select measure ${measure}`);
-      hitArea.setAttribute('aria-pressed', 'false');
-      const stopPrimaryPointer = (event) => {
-        if (event.button === 0) event.stopPropagation();
-      };
-      hitArea.addEventListener('mousedown', stopPrimaryPointer);
-      hitArea.addEventListener('mouseup', stopPrimaryPointer);
-      hitArea.addEventListener('click', (event) => {
-        event.stopPropagation();
-        onSelectMeasure(measure, index, event);
-      });
-      hitArea.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        event.stopPropagation();
-        onSelectMeasure(measure, index, event);
-      });
-      svg.appendChild(hitArea);
+    installMeasureHitAreasForBar(notation, index, mapping, onSelectMeasure, cache);
+  }
+  return true;
+}
+
+function installMeasureHitAreasForBar(root, index, mapping, onSelectMeasure, cache) {
+  const firstMeasureNumber = typeof mapping === 'number' ? mapping : (mapping?.firstMeasureNumber ?? 1);
+  const measure = mapping && typeof mapping === 'object' && Array.isArray(mapping.barToMeasure)
+    ? (mapping.barToMeasure[index] ?? (index + firstMeasureNumber))
+    : (index + firstMeasureNumber);
+  for (const { svg, bounds } of measureFragmentsForBar(root, index, cache)) {
+    const padded = clipHighlight(
+      { x: bounds.x, y: bounds.y - 12, width: bounds.width, height: bounds.height + 24 },
+      svg.viewBox?.baseVal,
+    ) ?? bounds;
+    const hitArea = svg.ownerDocument.createElementNS(svg.namespaceURI, 'rect');
+    hitArea.classList.add('abcjs-measure-hit-area');
+    hitArea.dataset.measure = String(measure);
+    hitArea.dataset.bar = String(index);
+    hitArea.setAttribute('x', String(padded.x));
+    hitArea.setAttribute('y', String(padded.y));
+    hitArea.setAttribute('width', String(padded.width));
+    hitArea.setAttribute('height', String(padded.height));
+    hitArea.setAttribute('rx', '6');
+    hitArea.setAttribute('fill', 'transparent');
+    hitArea.setAttribute('stroke', 'none');
+    hitArea.setAttribute('role', 'button');
+    hitArea.setAttribute('tabindex', '0');
+    hitArea.setAttribute('aria-label', `Select measure ${measure}`);
+    hitArea.setAttribute('aria-pressed', 'false');
+    const stopPrimaryPointer = (event) => {
+      if (event.button === 0) event.stopPropagation();
+    };
+    hitArea.addEventListener('mousedown', stopPrimaryPointer);
+    hitArea.addEventListener('mouseup', stopPrimaryPointer);
+    hitArea.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onSelectMeasure(measure, index, event);
+    });
+    hitArea.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectMeasure(measure, index, event);
+    });
+    svg.appendChild(hitArea);
+  }
+}
+
+export function installChunkMeasureHitAreas(chunkRoot, mapping, onSelectMeasure) {
+  chunkRoot.querySelectorAll('.abcjs-measure-hit-area').forEach((element) => element.remove());
+  if (!chunkRoot.getClientRects().length) return false;
+  const barSet = new Set();
+  for (const element of chunkRoot.querySelectorAll('[class*="abcjs-mm"]')) {
+    for (const className of element.classList) {
+      const match = className.match(/^abcjs-mm(\d+)$/);
+      if (match) barSet.add(Number(match[1]));
     }
+  }
+  const cache = new Map();
+  for (const barIndex of barSet) {
+    installMeasureHitAreasForBar(chunkRoot, barIndex, mapping, onSelectMeasure, cache);
   }
   return true;
 }
