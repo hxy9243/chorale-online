@@ -7,7 +7,9 @@ const pageSize = 25;
 const scoreColumns = `
   score.id, score.title, score.movement_title, score.composer, score.arranger,
   score.instruments, score.year, score.musical_key, score.opus, score.work_number,
-  score.era, score.time_signatures, score.license_conflict
+  score.era, score.time_signatures, score.license_conflict,
+  score.source, score.license, score.source_url, score.source_ref,
+  score.source_path, score.license_url, score.attribution, score.imported_at
 `;
 const searchSql = `
   WITH matching AS MATERIALIZED (

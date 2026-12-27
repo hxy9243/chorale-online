@@ -45,7 +45,9 @@ export function catalogResponse(catalog, url) {
   const limit = clampLimit(url.searchParams.get('limit'));
   const page = clampPage(url.searchParams.get('page'));
   const isShuffle = url.pathname === '/api/discovery' || url.pathname === '/api/archive/shuffle';
-  const mapEntry = ({ id, title, composer, work }) => ({ id, title, composer, work });
+  const mapEntry = ({ id, title, composer, work, source, source_url, license, license_url, attribution }) => ({
+    id, title, composer, work, source, source_url: source_url ?? source, license, license_url, attribution,
+  });
   if (isShuffle) {
     return { source: 'curated', info: null, results: shuffleCatalog(catalog, limit).map(mapEntry) };
   }
