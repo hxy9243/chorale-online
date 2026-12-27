@@ -20,8 +20,8 @@ const DEFAULT_ROOT_MARGIN = '900px 0px';
  * Extracts playback notes and duration from an undrawn parsed abcjs TuneObject
  * without calling setTiming() (which requires an attached SVG engraver).
  */
-function buildAudioTimeline(tune) {
-  const audio = tune.setUpAudio({ chordsOff: true });
+function buildAudioTimeline(tune, { chordsOff = true } = {}) {
+  const audio = tune.setUpAudio({ chordsOff });
   const msPerMeasure = tune.millisecondsPerMeasure(audio.tempo);
   const meterSize = tune.getBarLength();
   const secondsPerUnit = meterSize > 0 && msPerMeasure > 0 ? (msPerMeasure / 1000) / meterSize : 0;
@@ -373,6 +373,7 @@ export function mountProgressiveScore(
     viewport = null,
     renderOptions = {},
     engravingOptions = {},
+    chordsOff = true,
     systemsPerChunk = DEFAULT_SYSTEMS_PER_CHUNK,
     initialChunks = DEFAULT_INITIAL_CHUNKS,
     minSystemsForProgressive = DEFAULT_MIN_SYSTEMS,
@@ -392,7 +393,7 @@ export function mountProgressiveScore(
   const [fullTune] = parseCompatibleAbc(preparedFull);
   if (!fullTune) return null;
 
-  const rawTimeline = buildAudioTimeline(fullTune);
+  const rawTimeline = buildAudioTimeline(fullTune, { chordsOff });
   if (!rawTimeline.notes.length || !Number.isFinite(rawTimeline.duration) || rawTimeline.duration <= 0) {
     return null;
   }
@@ -617,6 +618,17 @@ export function mountProgressiveScore(
     chunks: chunkStates,
     totalSystems: split.totalSystems,
     totalMeasures: split.totalMeasures,
+    rebuildTimeline({ chordsOff: nextChordsOff = true } = {}) {
+      const rebuilt = buildAudioTimeline(fullTune, { chordsOff: nextChordsOff });
+      return {
+        ...rebuilt,
+        events: measureEvents,
+        measures: measureEvents,
+        lastMeasure: timeline.lastMeasure,
+        measureMapping: timeline.measureMapping,
+        __progressive: true,
+      };
+    },
     get renderedCount() {
       return renderedCount;
     },

@@ -136,3 +136,46 @@ test('mountProgressiveScore renders initial chunks eagerly and lazy-renders targ
 
   prog.disconnect();
 });
+
+test('mountProgressiveScore honors chordsOff and rebuilds timeline with chords toggled', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="vp"><div id="c"></div></div></body></html>');
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.SVGElement = dom.window.SVGElement;
+  globalThis.Element = dom.window.Element;
+  dom.window.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 10, height: 10 });
+  dom.window.SVGElement.prototype.getComputedTextLength = () => 10;
+
+  const v1 = Array.from({ length: 16 }, (_, s) => {
+    const start = s * 4 + 1;
+    return `"C" C4 | "G" D4 | "Am" E4 | "F" F4 | %${start + 3}`;
+  }).join('\n');
+  const v2 = Array.from({ length: 16 }, (_, s) => {
+    const start = s * 4 + 1;
+    return `C,4 | G,4 | A,4 | F,4 | %${start + 3}`;
+  }).join('\n');
+  const abc = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', '%%score { 1 | 2 }', 'K:C',
+    'V:1 treble', 'V:2 bass',
+    'V:1', v1, 'V:2', v2,
+  ].join('\n');
+
+  const container = dom.window.document.getElementById('c');
+  const viewport = dom.window.document.getElementById('vp');
+  const progOff = mountProgressiveScore(container, abc, {
+    viewport,
+    systemsPerChunk: 4,
+    initialChunks: 1,
+    minSystemsForProgressive: 8,
+    minChars: 100,
+    chordsOff: true,
+    renderOptions: { add_classes: true, oneSvgPerLine: true, staffwidth: 690 },
+  });
+  assert.ok(progOff);
+  const offCount = progOff.timeline.notes.length;
+  const onTimeline = progOff.rebuildTimeline({ chordsOff: false });
+  assert.ok(onTimeline.notes.length > offCount, `expected chord accompaniment notes (${onTimeline.notes.length} > ${offCount})`);
+  assert.equal(onTimeline.lastMeasure, progOff.timeline.lastMeasure);
+  progOff.disconnect();
+});

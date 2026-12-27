@@ -1053,6 +1053,7 @@ function drawScore(raw) {
     viewport: $('sheetViewport'),
     renderOptions,
     engravingOptions,
+    chordsOff: !state.chordsEnabled,
     onChunkRendered(chunkState, events) {
       registerSystemEvents(events);
       const installed = installChunkMeasureHitAreas(chunkState.el, measureMapping, (measure, barIndex) => {
@@ -1066,6 +1067,7 @@ function drawScore(raw) {
     progressiveScore = progressive;
     measureMapping = progressive.timeline.measureMapping;
     renderHighlights = createMeasureHighlights(notation, measureMapping);
+    state.tune = null;
     state.timeline = progressive.timeline;
     player?.load(progressive.timeline);
     waterfall = new WaterfallCanvasRenderer(progressive.timeline.notes);
@@ -1594,13 +1596,15 @@ $('speed').addEventListener('change', () => {
   updateFrame();
 });
 $('toggleChords').addEventListener('click', async () => {
-  if (!state.tune || !state.timeline) return;
+  if ((!state.tune && !progressiveScore) || !state.timeline) return;
   const resume = Boolean(player?.running);
   const position = player ? player.time : state.position;
   const loop = state.loop;
   state.chordsEnabled = !state.chordsEnabled;
   pressed('toggleChords', state.chordsEnabled);
-  const next = scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled });
+  const next = progressiveScore
+    ? progressiveScore.rebuildTimeline({ chordsOff: !state.chordsEnabled })
+    : scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled });
   next.lastMeasure = state.timeline.lastMeasure;
   next.measureMapping = state.timeline.measureMapping;
   state.timeline = next;
