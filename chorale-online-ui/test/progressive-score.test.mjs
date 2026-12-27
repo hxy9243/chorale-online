@@ -179,3 +179,51 @@ test('mountProgressiveScore honors chordsOff and rebuilds timeline with chords t
   assert.equal(onTimeline.lastMeasure, progOff.timeline.lastMeasure);
   progOff.disconnect();
 });
+
+test('mountProgressiveScore stays synced with full timeline across inline tempos, hairpins, and tuplets', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="vp"><div id="c"></div></div></body></html>');
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.SVGElement = dom.window.SVGElement;
+  globalThis.Element = dom.window.Element;
+  dom.window.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 10, height: 10 });
+  dom.window.SVGElement.prototype.getComputedTextLength = () => 10;
+
+  const v1 = Array.from({ length: 16 }, (_, s) => {
+    const start = s * 4 + 1;
+    const tempo = s === 2 ? '[Q:1/4=240]' : s === 5 ? '[Q:1/4=60]' : '';
+    return `${tempo}!>(! (3C D E F G | C4 | D4 | E4!>)! | %${start + 3}`;
+  }).join('\n');
+  const v2 = Array.from({ length: 16 }, (_, s) => {
+    const start = s * 4 + 1;
+    return `C,4 | C,4 | D,4 | E,4 | %${start + 3}`;
+  }).join('\n');
+  const abc = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', '%%score { 1 | 2 }', 'K:C',
+    'V:1 treble', 'V:2 bass',
+    'V:1', v1, 'V:2', v2,
+  ].join('\n');
+
+  const container = dom.window.document.getElementById('c');
+  const viewport = dom.window.document.getElementById('vp');
+  const prog = mountProgressiveScore(container, abc, {
+    viewport,
+    systemsPerChunk: 4,
+    initialChunks: 4,
+    minSystemsForProgressive: 8,
+    minChars: 100,
+    engravingOptions: { preserveInlineTempo: true },
+    renderOptions: { add_classes: true, oneSvgPerLine: true, staffwidth: 690 },
+  });
+  assert.ok(prog);
+  // 16 systems * 4 bars * 2s/bar = 128s at constant header tempo 120 bpm.
+  assert.ok(Math.abs(prog.timeline.duration - 128) < 0.05, `expected ~128s, got ${prog.timeline.duration}`);
+  assert.equal(prog.timeline.measures.length, 64);
+  for (let i = 0; i < prog.timeline.measures.length; i++) {
+    const m = prog.timeline.measures[i];
+    const expected = m.measureNumber * 2;
+    assert.ok(Math.abs(m.time - expected) < 0.05, `measure ${m.measureNumber}: expected ${expected}s, got ${m.time}s`);
+  }
+  prog.disconnect();
+});

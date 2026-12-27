@@ -16,6 +16,8 @@ const DEFAULT_MIN_CHARS = 20_000;
 const DEFAULT_SYSTEM_HEIGHT_PX = 220;
 const DEFAULT_ROOT_MARGIN = '900px 0px';
 
+const HAIRPIN_DECORATION_RE = /![<>][()]!/g;
+
 /**
  * Extracts playback notes and duration from an undrawn parsed abcjs TuneObject
  * without calling setTiming() (which requires an attached SVG engraver).
@@ -242,10 +244,11 @@ export function splitAbcIntoSystemChunks(
 
 /**
  * Computes measure start times in seconds directly from a parsed abcjs TuneObject
- * without requiring SVG engraving. Honors inline tempo changes and falls back
- * evenly to totalDuration when needed.
+ * without requiring SVG engraving. Matches `configureAudioPlayback` +
+ * `disableInlineTempoTiming` (header tempo across all voices, tuplets applied,
+ * spacer rests and invisible bars ignored).
  */
-export function buildMeasureTimingEvents(tune, totalDuration, fallbackBpm = 120) {
+export function buildMeasureTimingEvents(tune, totalDuration, fallbackBpm = 120, secondsPerUnitOverride = 0) {
   const events = [];
   const barLength = typeof tune.getBarLength === 'function' ? tune.getBarLength() : 1;
   let currentBpm = Number(tune.metaText?.tempo?.bpm ?? fallbackBpm) || 120;
@@ -255,30 +258,34 @@ export function buildMeasureTimingEvents(tune, totalDuration, fallbackBpm = 120)
     if (Number.isFinite(unit) && unit > 0) beatDen = 1 / unit;
   }
 
-  const secondsPerWhole = () => (60 / currentBpm) * beatDen;
+  const secondsPerWhole = secondsPerUnitOverride > 0
+    ? () => secondsPerUnitOverride
+    : () => (60 / currentBpm) * beatDen;
   let time = 0;
   let measureNumber = 0;
   let measureHasStarted = false;
+  let tupletMult = 1;
+  let tupletRemaining = 0;
 
   for (const line of tune.lines ?? []) {
     const voice = line.staff?.[0]?.voices?.[0];
     if (!voice) continue;
     for (const element of voice) {
-      if (element.el_type === 'tempo' && element.bpm) {
-        currentBpm = Number(element.bpm) || currentBpm;
-        if (Array.isArray(element.duration) && element.duration.length && element.duration[0] > 0) {
-          beatDen = 1 / element.duration[0];
-        }
-        continue;
-      }
       if (element.el_type === 'bar') {
+        if (element.type === 'bar_invisible') continue;
         if (measureHasStarted) {
           measureNumber += 1;
           measureHasStarted = false;
         }
         continue;
       }
-      if (element.el_type === 'note' && Number.isFinite(element.duration) && element.duration > 0) {
+      if (element.el_type === 'note' && element.rest?.type !== 'spacer' && Number.isFinite(element.duration) && element.duration > 0) {
+        if (element.startTriplet && element.tripletMultiplier !== undefined) {
+          tupletMult = element.tripletMultiplier;
+          tupletRemaining = element.tripletR ?? element.startTriplet;
+        }
+        const effectiveDuration = element.duration * (tupletRemaining > 0 ? tupletMult : 1);
+        if (tupletRemaining > 0) tupletRemaining -= 1;
         if (!measureHasStarted) {
           events.push({
             type: 'event',
@@ -296,7 +303,7 @@ export function buildMeasureTimingEvents(tune, totalDuration, fallbackBpm = 120)
           });
           measureHasStarted = true;
         }
-        time += element.duration * secondsPerWhole();
+        time += effectiveDuration * secondsPerWhole();
       }
     }
   }
@@ -314,15 +321,6 @@ export function buildMeasureTimingEvents(tune, totalDuration, fallbackBpm = 120)
       height: null,
       __placeholder: true,
     });
-  }
-
-  // Normalize slightly if cumulative time drifted from abcjs setUpAudio totalDuration.
-  if (time > 0 && totalDuration > 0 && Math.abs(time - totalDuration) / totalDuration > 0.02) {
-    const scale = totalDuration / time;
-    for (const event of events) {
-      event.time *= scale;
-      event.milliseconds = event.time * 1000;
-    }
   }
 
   return events;
@@ -389,7 +387,11 @@ export function mountProgressiveScore(
   });
   if (!split) return null;
 
-  const preparedFull = prepareAbcForEngraving(source, engravingOptions);
+  // Parse audio/timing with inline [Q:...] and hairpins stripped so synthesis
+  // and measure boundaries stay locked on the header tempo across all voices,
+  // matching configureAudioPlayback + disableInlineTempoTiming.
+  const preparedFull = prepareAbcForEngraving(source, { ...engravingOptions, preserveInlineTempo: false })
+    .replace(HAIRPIN_DECORATION_RE, (decoration) => ' '.repeat(decoration.length));
   const [fullTune] = parseCompatibleAbc(preparedFull);
   if (!fullTune) return null;
 
@@ -405,7 +407,12 @@ export function mountProgressiveScore(
     measureMapping = undefined;
   }
 
-  const measureEvents = buildMeasureTimingEvents(fullTune, rawTimeline.duration);
+  const barLength = typeof fullTune.getBarLength === 'function' ? fullTune.getBarLength() : 1;
+  const msPerMeasure = typeof fullTune.millisecondsPerMeasure === 'function'
+    ? fullTune.millisecondsPerMeasure(rawTimeline.audio?.tempo)
+    : 0;
+  const secondsPerUnit = barLength > 0 && msPerMeasure > 0 ? (msPerMeasure / 1000) / barLength : 0;
+  const measureEvents = buildMeasureTimingEvents(fullTune, rawTimeline.duration, 120, secondsPerUnit);
   const measureStartTime = new Map();
   for (const ev of measureEvents) {
     if (!measureStartTime.has(ev.measureNumber)) {
@@ -473,21 +480,33 @@ export function mountProgressiveScore(
     }
     if (!rawChunkEvents.length) return [];
 
-    // Align chunk-relative event times to the full score's measure start times.
-    const chunkStartMs = st.startTime * 1000;
-    const chunkEndMs = st.endTime * 1000;
-    const rawLastMs = rawChunkEvents.reduce((m, ev) => Math.max(m, ev.milliseconds ?? 0), 0);
-    const targetSpanMs = chunkEndMs - chunkStartMs;
-    const timeScale = rawLastMs > 0 && targetSpanMs > 0 && st.index < chunkStates.length - 1
-      ? targetSpanMs / Math.max(rawLastMs, targetSpanMs * 0.5)
+    // Align chunk-relative event times to the full score's header tempo and
+    // measure start times without stretching the chunk to rawLastMs.
+    const chunkBarLength = typeof chunkTune.getBarLength === 'function' ? chunkTune.getBarLength() : 0;
+    const chunkMsPerMeasure = typeof chunkTune.millisecondsPerMeasure === 'function'
+      ? chunkTune.millisecondsPerMeasure()
+      : 0;
+    const chunkSecondsPerUnit = chunkBarLength > 0 && chunkMsPerMeasure > 0
+      ? (chunkMsPerMeasure / 1000) / chunkBarLength
+      : 0;
+    const tempoRatio = secondsPerUnit > 0 && chunkSecondsPerUnit > 0
+      ? secondsPerUnit / chunkSecondsPerUnit
       : 1;
+    const measureRawStartMs = new Map();
+    for (const ev of rawChunkEvents) {
+      const shiftedMeasure = (ev.measureNumber ?? 0) + st.barOffset;
+      if (ev.measureStart && !measureRawStartMs.has(shiftedMeasure)) {
+        measureRawStartMs.set(shiftedMeasure, ev.milliseconds ?? 0);
+      }
+    }
 
     const mapped = rawChunkEvents.map((ev) => {
       const shiftedMeasure = (ev.measureNumber ?? 0) + st.barOffset;
       const exactMeasureTime = measureStartTime.get(shiftedMeasure);
-      const time = exactMeasureTime !== undefined && ev.measureStart
-        ? exactMeasureTime
-        : st.startTime + ((ev.milliseconds ?? 0) * timeScale) / 1000;
+      const rawStartMs = measureRawStartMs.get(shiftedMeasure);
+      const time = exactMeasureTime !== undefined && rawStartMs !== undefined
+        ? exactMeasureTime + (Math.max(0, (ev.milliseconds ?? 0) - rawStartMs) * tempoRatio) / 1000
+        : st.startTime + ((ev.milliseconds ?? 0) * tempoRatio) / 1000;
       return {
         ...ev,
         measureNumber: shiftedMeasure,
