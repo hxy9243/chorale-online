@@ -325,6 +325,14 @@
       <button class="button primary" type="submit">Apply</button>
     </form>
   </dialog>
+  <dialog id="studioDeleteDialog" aria-labelledby="studioDeleteTitle" aria-describedby="studioDeleteDescription">
+    <div class="dialog-title"><h2 id="studioDeleteTitle">Delete draft?</h2><button type="button" class="icon-button" data-close="studioDeleteDialog" data-icon="close" aria-label="Close"></button></div>
+    <p id="studioDeleteDescription"></p>
+    <form method="dialog" class="studio-delete-actions">
+      <button type="submit" value="cancel" class="button" autofocus>Cancel</button>
+      <button type="submit" value="delete" class="button primary">Delete draft</button>
+    </form>
+  </dialog>
   <dialog id="importDialog">
     <div class="dialog-title"><h2 id="importTitle">Take this score with you</h2><button class="icon-button" data-close="importDialog" data-icon="close" aria-label="Close"></button></div>
     <p id="importHelp">Download a file, then choose <strong>Import score</strong> in Chorale’s Files panel.</p>

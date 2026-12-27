@@ -21,7 +21,7 @@ import { pagePaths, readRoute, routeUrl } from './routes.mjs';
 import { archiveSource, editionSource, notationSource, sourceUrl } from './score-source.mjs';
 import {
   bookmarkedScores, bookmarkedScoreTimes, findArchiveRecord, findDraft, mergeLibraryItems, migrateTabDrafts,
-  moveLibraryOrder, newDraft, removeArchiveRecord, saveArchiveRecord, saveDraft,
+  moveLibraryOrder, newDraft, removeArchiveRecord, removeLibraryDraft, saveArchiveRecord, saveDraft,
   saveLibraryOrder, savedArchiveRecords, savedDrafts, savedLibraryOrder, setBookmarked,
 } from './user-library.mjs';
 
@@ -431,12 +431,62 @@ function attachLibraryDrag(list) {
 }
 
 attachLibraryDrag($('scoreLibraryList'));
+const emptyLibraryMessage = 'Import, edit, or bookmark a score to see it here.';
+const studioDeleteDialog = $('studioDeleteDialog');
+
+function confirmDraftRemoval(item, title) {
+  if (studioDeleteDialog.open) return;
+  $('scoreLibraryList').querySelector(`[data-library-key="${CSS.escape(item.key)}"] a`)?.focus({ preventScroll: true });
+  $('studioDeleteDescription').textContent = `The saved draft “${title}” will be deleted from this browser.`;
+  studioDeleteDialog.returnValue = '';
+  studioDeleteDialog.addEventListener('close', () => {
+    if (studioDeleteDialog.returnValue === 'delete') removeLibraryItem(item);
+  }, { once: true });
+  studioDeleteDialog.showModal();
+}
+
+function removeLibraryItem({ key, kind, data }) {
+  const { id } = data;
+  let removed;
+  if (kind === 'draft') {
+    removed = removeLibraryDraft(id);
+  } else if (kind === 'archive') {
+    removed = removeArchiveRecord(id);
+  } else {
+    removed = setBookmarked(id, false);
+  }
+  if (!removed) {
+    toast('Browser storage is unavailable.');
+    return;
+  }
+
+  const route = readRoute(new URL(location.href), standalone);
+  const openDraft = kind === 'draft' && (state.studioDraft?.id === id || route.draft === id
+    || (data.score && route.score === data.score) || (data.archive && route.archive === data.archive));
+  const openArchive = kind === 'archive' && (state.archiveDetail?.id === id || route.archive === id);
+  const openingBookmark = kind === 'bookmark' && route.score === id;
+  if (openDraft || openArchive || openingBookmark) {
+    writeLocation('studio', {}, true);
+    openStudio(newDraft());
+    $('studioFileSearch').focus({ preventScroll: true });
+  } else {
+    const list = $('scoreLibraryList');
+    const row = list.querySelector(`[data-library-key="${CSS.escape(key)}"]`);
+    const next = row?.nextElementSibling ?? row?.previousElementSibling;
+    row?.remove();
+    currentLibraryOrder = currentLibraryOrder.filter((itemKey) => itemKey !== key);
+    if (!list.children.length) list.append(h('li', 'result-empty', emptyLibraryMessage));
+    studio.filterFiles();
+    const target = next && !next.hidden ? next.querySelector('a') : null;
+    (target ?? $('studioFileSearch')).focus({ preventScroll: true });
+  }
+  toast('Removed from library.');
+}
 
 function updatePersonalLibrary() {
   const bookmarkTimes = bookmarkedScoreTimes();
   const bookmarks = catalog.filter((score) => bookmarkTimes.has(score.id));
   const archives = savedArchiveRecords();
-  const archiveIds = new Set(archives.map((record) => record.id));
   const merged = mergeLibraryItems({
     drafts: savedDrafts(),
     bookmarks,
@@ -468,12 +518,7 @@ function updatePersonalLibrary() {
           else toast('Browser storage is unavailable.');
         } });
       }
-      if (draft.archive && archiveIds.has(draft.archive)) {
-        actions.push({ label: 'Remove from library', run: () => {
-          if (removeArchiveRecord(draft.archive)) updatePersonalLibrary();
-          else toast('Browser storage is unavailable.');
-        } });
-      }
+      actions.push({ label: 'Remove from library', run: () => confirmDraftRemoval(item, title) });
       return libraryLink(item.key, title, detail, siteUrl('studio', draftRoute(draft)), 'code',
         !state.archiveDetail && draft.id === state.studioDraft?.id, actions);
     }
@@ -482,21 +527,15 @@ function updatePersonalLibrary() {
       return libraryLink(item.key, score.title, labelFor(score) || 'Bookmarked score',
         siteUrl('studio', { score: score.id }), 'bookmark',
         state.mode === 'studio' && !state.archiveDetail && state.studioOrigin?.id === score.id,
-        [{ label: 'Remove bookmark', run: () => {
-          if (setBookmarked(score.id, false)) updatePersonalLibrary();
-          else toast('Browser storage is unavailable.');
-        } }]);
+        [{ label: 'Remove bookmark', run: () => removeLibraryItem(item) }]);
     }
     const record = item.data;
     return libraryLink(item.key, record.title, labelFor(record) || 'Saved archive',
       siteUrl('studio', { archive: record.id }), 'library',
       state.mode === 'studio' && (state.archiveDetail?.id === record.id || state.studioDraft?.archive === record.id),
-      [{ label: 'Remove from library', run: () => {
-        if (removeArchiveRecord(record.id)) updatePersonalLibrary();
-        else toast('Browser storage is unavailable.');
-      } }]);
+      [{ label: 'Remove from library', run: () => removeLibraryItem(item) }]);
   });
-  if (!rows.length) rows.push(h('li', 'result-empty', 'Import, edit, or bookmark a score to see it here.'));
+  if (!rows.length) rows.push(h('li', 'result-empty', emptyLibraryMessage));
   $('scoreLibraryList').replaceChildren(...rows);
   studio.filterFiles();
 }
@@ -794,13 +833,7 @@ function renderArchiveDetail(item, inStudio = false) {
     setIcon(draftButton, 'plus');
     draftButton.addEventListener('click', () => editDraft(newDraft()));
     const removeButton = h('button', 'button', 'Remove from library');
-    removeButton.addEventListener('click', () => {
-      removeArchiveRecord(item.id);
-      toast('Removed from library.');
-      const next = savedDrafts()[0] ?? newDraft();
-      openStudio(next, catalog.find((entry) => entry.id === next.score) ?? null);
-      writeLocation('studio', next.score || next.updated ? draftRoute(next) : {}, true);
-    });
+    removeButton.addEventListener('click', () => removeLibraryItem({ key: `archive:${item.id}`, kind: 'archive', data: item }));
     actions.append(draftButton, removeButton);
     root.append(actions);
   }
@@ -1626,6 +1659,7 @@ function loadCatalog() {
 }
 
 async function openLocation() {
+  if (studioDeleteDialog.open) studioDeleteDialog.close();
   const token = ++locationToken;
   const url = new URL(location.href);
   const { page, score, draft, archive, collection } = readRoute(url, standalone);

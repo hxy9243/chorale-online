@@ -505,13 +505,16 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
 
   function filterFiles() {
     const query = $('studioFileSearch').value.trim().toLocaleLowerCase();
-    const rows = [...$('personalLibrary').querySelectorAll('li')];
+    const list = $('scoreLibraryList');
+    const rows = list.querySelectorAll('.score-library-item');
+    const empty = list.querySelector('.result-empty');
+    if (empty) empty.hidden = Boolean(query);
+    const reorderable = !query && rows.length > 1;
     let matches = 0;
     for (const row of rows) {
-      const isMatch = row.querySelector('a') && row.textContent.toLocaleLowerCase().includes(query);
-      row.hidden = Boolean(query) && !isMatch;
-      row.classList.toggle('is-reorderable', !query && rows.filter((item) => item.querySelector('a')).length >= 2);
-      if (isMatch) matches++;
+      row.hidden = Boolean(query) && !row.textContent.toLocaleLowerCase().includes(query);
+      row.classList.toggle('is-reorderable', reorderable);
+      if (!row.hidden) matches++;
     }
     $('studioNoFiles').hidden = !query || matches > 0;
   }

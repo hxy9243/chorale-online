@@ -133,6 +133,13 @@ test('clicking an edition card expands inline with aria-expanded and thumbnails 
     const rows = panel.querySelectorAll('.discover-score-row');
     assert.equal(rows.length, 10);
     assert.equal(panel.querySelectorAll('.score-thumb').length, 10);
+    const studioLink = rows[0].querySelector('a');
+    assert.equal(studioLink.getAttribute('href'), '/studio?score=bach-bwv846');
+    assert.equal(studioLink.target, '_blank');
+    assert.equal(studioLink.rel, 'noopener');
+    const searchLink = [...panel.querySelectorAll('a')].find((link) => link.textContent === 'Find editions');
+    assert.ok(searchLink);
+    assert.equal(searchLink.target, '');
     assert.equal(dom.window.location.pathname, '/');
 
     // Clicking again collapses inline.

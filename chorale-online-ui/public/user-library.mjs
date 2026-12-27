@@ -56,6 +56,18 @@ export function saveDraft(draft) {
   } catch { return false; }
 }
 
+export function removeLibraryDraft(id) {
+  if (!id) return false;
+  const draft = findDraft(id);
+  try {
+    const storage = localStorage;
+    if (draft?.score) storage.removeItem(bookmarkPrefix + draft.score);
+    if (draft?.archive) storage.removeItem(archivePrefix + draft.archive);
+    storage.removeItem(draftPrefix + id);
+    return true;
+  } catch { return false; }
+}
+
 export function findArchiveRecord(id) {
   if (!id) return null;
   try {

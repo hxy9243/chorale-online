@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   bookmarkedScores, bookmarkedScoreTimes, findArchiveRecord, findDraft, mergeLibraryItems,
-  moveLibraryOrder, newDraft, removeArchiveRecord, saveArchiveRecord, saveDraft,
+  moveLibraryOrder, newDraft, removeArchiveRecord, removeLibraryDraft, saveArchiveRecord, saveDraft,
   saveLibraryOrder, savedArchiveRecords, savedDrafts, savedLibraryOrder, setBookmarked,
 } from '../public/user-library.mjs';
 import { archiveSource, notationSource, sourceUrl } from '../public/score-source.mjs';
@@ -76,6 +76,27 @@ test('import attribution stays with a draft after its notation is edited', () =>
     assert.deepEqual(findDraft(draft.id).provenance, {
       name: 'Local file', format: 'ABC text (.txt)', fileName: 'original.txt', url: 'https://example.org/edition',
     });
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('removing a draft from the library also removes its saved source entry', () => {
+  globalThis.localStorage = mockStorage();
+  try {
+    const reviewed = newDraft({ score: 'bach-bwv846' });
+    const archived = { ...newDraft(), archive: 'archive-1' };
+    const unrelated = newDraft();
+    for (const draft of [reviewed, archived, unrelated]) saveDraft(draft);
+    setBookmarked(reviewed.score, true);
+    saveArchiveRecord({ id: archived.archive, title: 'Saved archive score' });
+    saveArchiveRecord({ id: 'archive-2', title: 'Other archive score' });
+
+    assert.equal(removeLibraryDraft(reviewed.id), true);
+    assert.equal(removeLibraryDraft(archived.id), true);
+    assert.deepEqual(bookmarkedScores(), []);
+    assert.deepEqual(savedDrafts(), [unrelated]);
+    assert.deepEqual(savedArchiveRecords().map(({ id }) => id), ['archive-2']);
   } finally {
     delete globalThis.localStorage;
   }

@@ -608,6 +608,18 @@ body.is-reordering-scores,body.is-reordering-scores *{cursor:grabbing !important
 .studio-setting-row :is(input,select){min-width:0;padding:5px 8px;border:1px solid var(--frame-line);border-radius:var(--radius-control);background:var(--frame-raised)}
 .studio-history-list{display:grid;gap:8px;max-height:45vh;overflow:auto;list-style:none;padding:0}
 .studio-history-list li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#studioDeleteDialog{
+  --wing:var(--surface-wing);
+  --raised:var(--wing-raised);
+  --control:var(--line-control);
+  --ink:var(--text);
+  --muted:var(--text-muted);
+  border-radius:var(--radius-panel);
+  box-shadow:var(--shadow-float);
+  overflow-wrap:anywhere;
+}
+#studioDeleteDialog::backdrop{background:var(--overlay)}
+.studio-delete-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 
 @container (max-width:810px){
   .studio-header-actions{gap:4px}

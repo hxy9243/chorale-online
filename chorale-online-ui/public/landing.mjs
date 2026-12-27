@@ -20,7 +20,7 @@ const link = (className, text, href) => {
 };
 const number = (value) => value.toLocaleString();
 
-function scoreRow({ title, work, subtitle, scope, action, href, start, thumb }) {
+function scoreRow({ title, work, subtitle, scope, action, href, newTab, start, thumb }) {
   const row = el('li', 'discover-score-row');
   const copy = el('div', 'discover-score-copy');
   copy.append(el('h3', '', title));
@@ -31,7 +31,11 @@ function scoreRow({ title, work, subtitle, scope, action, href, start, thumb }) 
   const actions = el('div', 'discover-score-actions');
   if (scope) actions.append(el('span', 'discover-scope', scope));
   const open = link('button', action, href);
-  open.setAttribute('aria-label', action + ' — ' + title);
+  if (newTab) {
+    open.target = '_blank';
+    open.rel = 'noopener';
+  }
+  open.setAttribute('aria-label', action + ' — ' + title + (newTab ? ' (opens in a new tab)' : ''));
   actions.append(open);
   const leading = thumb ?? el('span', 'discover-work-number', work);
   row.append(leading, copy, actions);
@@ -98,6 +102,7 @@ export function initLanding(siteUrl, navigateSearch) {
         .filter(Boolean).join(' · '),
       action: scope === 'Catalog record' ? 'View record' : 'Open in Studio',
       href: siteUrl('studio', reviewed ? { score: score.id } : { archive: score.id }),
+      newTab: true,
     });
   }
 
@@ -128,6 +133,7 @@ export function initLanding(siteUrl, navigateSearch) {
         action: piece.score || archive?.available ? 'Open in Studio' : archive ? 'View record' : 'Find editions',
         href: piece.score ? siteUrl('studio', { score: piece.score })
           : archive ? siteUrl('studio', { archive: archive.id }) : siteUrl('search', { params: fallback }),
+        newTab: Boolean(piece.score || archive),
       });
     }));
   }
