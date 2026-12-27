@@ -614,7 +614,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
 
   function renderPosition(measure, total, elapsed, duration) {
     if (!active) return;
-    const pickup = measureModel?.firstMeasure === 0 ? 1 : 0;
+    const pickup = getMeasures()?.firstMeasure === 0 ? 1 : 0;
     const written = total && measure > 0 ? measure - pickup : null;
     $('studioMeasureNumber').value = total ? `m. ${measure - pickup} / ${total - pickup}` : 'm. —';
     $('seek').style.setProperty('--played', `${duration ? elapsed / duration * 100 : 0}%`);
