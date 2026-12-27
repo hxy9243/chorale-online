@@ -2,7 +2,10 @@ import {
   buildScoreTiming, createVoiceResolver, parseAbcHeaderMetadata, prepareAbcWithMap,
   updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './vendor/chorale-score.mjs';
-import { attachSheetWheelZoom, beginPanelResize, clampSheetZoom } from './vendor/chorale-workspace/workspace.mjs';
+import {
+  animateHorizontalScrollTo, attachSheetWheelZoom, beginPanelResize,
+  calculateCenterScrollLeft, clampSheetZoom,
+} from './vendor/chorale-workspace/workspace.mjs';
 import { contextPoint, isContextKey } from './studio-menu.mjs';
 import { createStudioPaneGrid, createStudioTabDrag } from './studio-panes.mjs';
 
@@ -247,6 +250,23 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   }
 
   let editingCellId = null;
+  let playingMeasure = null;
+  let horizontalScroll = null;
+
+  function scrollMeasureIntoView(number) {
+    if (!active || rawSource || !layout.panes.includes('editor') || editingCellId !== null) return;
+    const list = $('studioMeasureSource');
+    if (!list || list.scrollWidth <= list.clientWidth) return;
+    const card = list.querySelector(`[data-measure="${number}"]`);
+    if (!card) return;
+    horizontalScroll?.cancel();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    horizontalScroll = animateHorizontalScrollTo(
+      list,
+      calculateCenterScrollLeft(list, card),
+      reduced ? 0 : 200,
+    );
+  }
 
   function commitInlineEdit(cell, nextValue, navigateDelta = 0) {
     if (editingCellId !== cell.id) return;
@@ -325,6 +345,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
       const card = h('section', 'studio-measure-card');
       card.dataset.measure = number;
       card.classList.toggle('is-selected', number === selectedMeasure);
+      card.classList.toggle('is-playing', number === playingMeasure);
       const heading = h('button', 'studio-measure-heading', `Measure ${number}`);
       heading.type = 'button';
       heading.addEventListener('click', () => {
@@ -350,15 +371,29 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
         }
         row.append(h('strong', 'studio-measure-voice-label', cell.label));
         const body = h('div', 'studio-measure-voice-body');
+        // Always keep beats rendered in grid area 1/1/2/-1 so entering edit mode never shifts column width.
+        const beats = h('div', 'studio-measure-beats');
+        if (isEditing) beats.setAttribute('aria-hidden', 'true');
+        for (const value of columns) {
+          beats.append(h('span', 'studio-measure-beat', value.trim()));
+        }
+        beats.append(h('span', 'studio-measure-barline', barline));
+        body.append(beats);
         if (isEditing) {
+          const wrapper = h('div', 'studio-measure-edit-wrapper');
+          const ghost = h('span', 'studio-measure-edit-ghost', `${cell.text} `);
+          ghost.setAttribute('aria-hidden', 'true');
           const input = h('input', 'studio-measure-edit-input');
           input.type = 'text';
           input.value = cell.text;
-          input.size = Math.max(cell.text.length, 4);
+          input.size = Math.max(cell.text.length, 1);
           input.setAttribute('aria-label', `Edit voice ${cell.label}, measure ${number}`);
           input.spellcheck = false;
           input.autocapitalize = 'off';
           input.autocomplete = 'off';
+          input.addEventListener('input', () => {
+            ghost.textContent = `${input.value.length >= cell.text.length ? input.value : cell.text} `;
+          });
           let settled = false;
           input.addEventListener('keydown', (event) => {
             if (event.isComposing) return;
@@ -384,33 +419,28 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
             settled = true;
             commitInlineEdit(cell, input.value);
           });
-          body.append(input);
+          wrapper.append(ghost, input);
+          body.append(wrapper);
+        } else if (cell.editable) {
+          row.addEventListener('click', () => {
+            selectMeasure(number - model.firstMeasure + 1);
+            seekMeasure(number - model.firstMeasure + 1);
+            beginInlineEdit(cell.id);
+          });
+          row.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            selectMeasure(number - model.firstMeasure + 1);
+            seekMeasure(number - model.firstMeasure + 1);
+            beginInlineEdit(cell.id);
+          });
         } else {
-          for (const value of columns) {
-            body.append(h('span', 'studio-measure-beat', value.trim()));
-          }
-          body.append(h('span', 'studio-measure-barline', barline));
-          if (cell.editable) {
-            row.addEventListener('click', () => {
-              selectMeasure(number - model.firstMeasure + 1);
-              seekMeasure(number - model.firstMeasure + 1);
-              beginInlineEdit(cell.id);
-            });
-            row.addEventListener('keydown', (event) => {
-              if (event.key !== 'Enter' && event.key !== ' ') return;
-              event.preventDefault();
-              event.stopPropagation();
-              selectMeasure(number - model.firstMeasure + 1);
-              seekMeasure(number - model.firstMeasure + 1);
-              beginInlineEdit(cell.id);
-            });
-          } else {
-            row.addEventListener('click', () => {
-              setRaw(true);
-              editor.focus({ preventScroll: true });
-              if (editor.value === score.source) editor.setSelectionRange(cell.start, cell.end);
-            });
-          }
+          row.addEventListener('click', () => {
+            setRaw(true);
+            editor.focus({ preventScroll: true });
+            if (editor.value === score.source) editor.setSelectionRange(cell.start, cell.end);
+          });
         }
         row.append(body);
         stack.append(row);
@@ -580,8 +610,16 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   function renderPosition(measure, total, elapsed, duration) {
     if (!active) return;
     const pickup = measureModel?.firstMeasure === 0 ? 1 : 0;
+    const written = total && measure > 0 ? measure - pickup : null;
     $('studioMeasureNumber').value = total ? `m. ${measure - pickup} / ${total - pickup}` : 'm. —';
     $('seek').style.setProperty('--played', `${duration ? elapsed / duration * 100 : 0}%`);
+    if (written !== playingMeasure) {
+      playingMeasure = written;
+      for (const card of $('studioMeasureSource').children) {
+        card.classList.toggle('is-playing', written != null && Number(card.dataset.measure) === written);
+      }
+      if (written != null) scrollMeasureIntoView(written);
+    }
   }
 
   function selectMeasure(playbackMeasure, looping = false) {
@@ -592,6 +630,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     }
     $('studioPlaybackSelection').textContent = selectedMeasure == null ? 'No selection'
       : `${looping ? 'Looping' : 'Measure'} ${selectedMeasure}`;
+    if (selectedMeasure != null) scrollMeasureIntoView(selectedMeasure);
     return selectedMeasure;
   }
 

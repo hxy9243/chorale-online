@@ -186,6 +186,16 @@ function libraryLink(key, title, detail, href, icon, current, actions) {
   if (detail) copy.append(h('small', '', detail));
   link.append(tile, copy);
   row.append(link);
+  link.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const nextUrl = new URL(href, location.href);
+    if (nextUrl.origin !== location.origin) return;
+    event.preventDefault();
+    if (nextUrl.href === location.href) return;
+    try { history.pushState({}, '', nextUrl); }
+    catch { /* Some local previews restrict URL updates. */ }
+    openLocation();
+  });
   function openFileMenu(event) {
     event.preventDefault();
     openContextMenu({
