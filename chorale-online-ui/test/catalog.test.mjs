@@ -98,7 +98,7 @@ test('Bach excerpt retains the F-sharp in bar six and eight measures of playback
   assert.equal(notes.filter(note => note.midiPitch === 66).length, 4);
 });
 
-test('playback ignores chord-symbol accompaniment while retaining written chords and voices', () => {
+test('playback ignores chord-symbol accompaniment by default and honors chordsOff: false', () => {
   const abc = [
     'X:1', 'M:4/4', 'L:1/4', 'V:M clef=treble', 'V:B clef=bass', 'K:C',
     '[V:M] "C"C2 [EG]2 | "G7"G4 |]', '[V:B] C,4 | G,,4 |]',
@@ -108,8 +108,17 @@ test('playback ignores chord-symbol accompaniment while retaining written chords
   const { notes, audio } = scoreTimeline(tune);
   assert.deepEqual(Array.from(notes, ({ midiPitch }) => midiPitch).sort((a, b) => a - b), [43, 48, 60, 64, 67, 67]);
   assert.equal(new Set(notes.map(({ voice }) => voice)).size, 2);
-  assert.ok(tune.setUpAudio().tracks.flat().filter(({ cmd }) => cmd === 'note').length > notes.length);
+  assert.equal(audio.chordsOff, true);
   assert.equal(audio.sequence.tracks.flat().filter(({ cmd }) => cmd === 'note').length, notes.length);
+
+  const withChords = scoreTimeline(tune, { chordsOff: false });
+  assert.equal(withChords.audio.chordsOff, false);
+  assert.ok(withChords.notes.length > notes.length);
+
+  // Header %%MIDI gchordoff alone is ignored by abcjs; defaulting chordsOff: true suppresses it.
+  const [gchordOffTune] = abcjs.parseOnly('X:1\n%%MIDI gchordoff\nM:4/4\nL:1/4\nK:C\n"C"C4 | "G7"G4 |]');
+  gchordOffTune.setTiming = () => [];
+  assert.equal(scoreTimeline(gchordOffTune).notes.length, 2);
 });
 
 test('Player uses Chorale soundfont settings and preserves pitch via rate-scaled prime', async () => {

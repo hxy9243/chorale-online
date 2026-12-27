@@ -3,10 +3,10 @@ import { scoreTimeline as buildScoreTimeline } from './vendor/chorale-score.mjs'
 export const CHORALE_SOUNDFONT_URL = 'https://paulrosen.github.io/midi-js-soundfonts/abcjs/';
 export const CHORALE_SOUNDFONT_VOLUME = 0.4;
 
-export function scoreTimeline(tune) {
+export function scoreTimeline(tune, { chordsOff = true } = {}) {
   let sequence;
   const timeline = buildScoreTimeline({
-    setUpAudio: () => (sequence = tune.setUpAudio({ chordsOff: true })),
+    setUpAudio: () => (sequence = tune.setUpAudio({ chordsOff })),
     millisecondsPerMeasure: (tempo) => tune.millisecondsPerMeasure(tempo),
     getBarLength: () => tune.getBarLength(),
     setTiming: () => tune.setTiming(),
@@ -16,6 +16,7 @@ export function scoreTimeline(tune) {
   const audio = sequence && Number.isFinite(millisecondsPerMeasure) && millisecondsPerMeasure > 0 ? {
     sequence,
     millisecondsPerMeasure,
+    chordsOff,
     meterFraction: tune.getMeterFraction?.() ?? { num: 4, den: 4 },
     pickupLength: tune.getPickupLength?.() ?? 0,
     beatsPerMeasure: tune.getBeatsPerMeasure?.() ?? 4,
@@ -127,7 +128,7 @@ export class Player {
       options: {
         soundFontUrl: CHORALE_SOUNDFONT_URL,
         soundFontVolumeMultiplier: CHORALE_SOUNDFONT_VOLUME,
-        chordsOff: true,
+        chordsOff: audio.chordsOff ?? true,
         pan: [0],
       },
     });

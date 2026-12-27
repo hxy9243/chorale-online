@@ -87,9 +87,9 @@ const studioPlaceholder = { title: 'Studio', composer: '', collection: 'ABC work
 const state = {
   mode: 'library', source: 'curated', tab: 'annotations', studioTab: 'editor', view: 'sheet',
   archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
-  entry: null, studioOrigin: null, studioOriginalAbc: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
+  entry: null, studioOrigin: null, studioOriginalAbc: null, studioDraft: null, sourceAbc: '', tune: null, timeline: null, position: 0,
   currentEvent: -1, currentMeasure: -1, activeNotes: [], systems: new Map(), loop: null,
-  rate: 1, muted: false, studioVolume: .8,
+  rate: 1, muted: false, chordsEnabled: false, studioVolume: .8,
 };
 let audio;
 let player;
@@ -962,6 +962,7 @@ function resetScore() {
   hitAreaJustHandled = false;
   hitAreasInstalled = false;
   state.sourceAbc = '';
+  state.tune = null;
   state.position = 0;
   state.timeline = null;
   state.currentEvent = -1;
@@ -1035,7 +1036,7 @@ function drawScore(raw) {
   }, engravingOptions);
   const [tune] = tunes;
   if (!tune) return false;
-  const timeline = scoreTimeline(tune);
+  const timeline = scoreTimeline(tune, { chordsOff: !state.chordsEnabled });
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     if (state.mode !== 'studio') notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
     return false;
@@ -1055,6 +1056,7 @@ function drawScore(raw) {
     if (!state.systems.has(svg)) state.systems.set(svg, []);
     state.systems.get(svg).push(event);
   }
+  state.tune = tune;
   state.timeline = timeline;
   player?.load(timeline);
   waterfall = new WaterfallCanvasRenderer(timeline.notes);
@@ -1228,7 +1230,7 @@ function paintScore(event) {
 }
 function updateTransport() {
   const active = !!state.timeline;
-  for (const id of ['play','seek','restart','speed','mute','scoreDownload','scoreVideo','pianoView','scoreEdit','headerImport','studioExport','studioVolume']) {
+  for (const id of ['play','seek','restart','speed','toggleChords','mute','scoreDownload','scoreVideo','pianoView','scoreEdit','headerImport','studioExport','studioVolume']) {
     $(id).disabled = !active;
   }
   $('seek').max = state.timeline?.duration || 1;
@@ -1534,6 +1536,34 @@ $('seek').addEventListener('input', () => seekTo(Number($('seek').value)));
 $('speed').addEventListener('change', () => {
   state.rate = Number($('speed').value);
   player?.setRate(state.rate);
+  updateFrame();
+});
+$('toggleChords').addEventListener('click', async () => {
+  if (!state.tune || !state.timeline) return;
+  const resume = Boolean(player?.running);
+  const position = player ? player.time : state.position;
+  const loop = state.loop;
+  state.chordsEnabled = !state.chordsEnabled;
+  pressed('toggleChords', state.chordsEnabled);
+  const next = scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled });
+  next.lastMeasure = state.timeline.lastMeasure;
+  next.measureMapping = state.timeline.measureMapping;
+  state.timeline = next;
+  waterfall = new WaterfallCanvasRenderer(next.notes);
+  if (player) {
+    const token = ++playToken;
+    player.load(next);
+    player.setRate(state.rate);
+    player.setLoop(loop);
+    player.seek(Math.min(position, next.duration));
+    if (resume) {
+      try {
+        await player.prepare();
+        if (token === playToken) player.start();
+      } catch (error) { toast(error.message); }
+    }
+  }
+  updateTransport();
   updateFrame();
 });
 $('mute').addEventListener('click', () => {
