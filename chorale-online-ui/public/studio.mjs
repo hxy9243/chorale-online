@@ -200,6 +200,8 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     toggle.setAttribute('aria-expanded', String(!layout.collapsed));
     toggle.title = layout.collapsed ? 'Expand sidebar' : 'Collapse sidebar';
     toggle.setAttribute('aria-label', toggle.title);
+    const mobileExpand = $('studioExpandRail');
+    if (mobileExpand) mobileExpand.setAttribute('aria-expanded', String(!layout.collapsed));
     for (const button of railButtons) {
       button.setAttribute('aria-pressed', String(!layout.collapsed && layout.rail === button.dataset.railPanel));
     }
@@ -646,6 +648,11 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
   }
 
   $('toggleStudioRail').addEventListener('click', () => {
+    layout.collapsed = !layout.collapsed;
+    syncRail();
+    saveLayout();
+  });
+  $('studioExpandRail')?.addEventListener('click', () => {
     layout.collapsed = !layout.collapsed;
     syncRail();
     saveLayout();
