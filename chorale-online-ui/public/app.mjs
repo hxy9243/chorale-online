@@ -291,6 +291,7 @@ function renderStudioSource() {
     ['Excerpt', source?.scope],
     ['Archive', source?.name && source?.archive, source?.archiveUrl],
     ['Archive record ID', source?.recordId],
+    ['License', source?.license],
     ['Studio format', draft?.abc && 'ABC'],
   ]) {
     if (!value) continue;

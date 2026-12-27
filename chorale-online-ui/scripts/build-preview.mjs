@@ -11,7 +11,7 @@ if (privateArchive) {
   const db = new DatabaseSync(privateArchive, { readOnly: true });
   const hasEra = db.prepare('PRAGMA table_info(score)').all().some(({ name }) => name === 'era');
   const statement = db.prepare('SELECT id, title, composer, instruments, year, musical_key, license_conflict'
-    + (hasEra ? ', era' : '') + ' FROM score ORDER BY rowid');
+    + (hasEra ? ', era' : '') + " FROM score WHERE license_conflict <> 'true' ORDER BY rowid");
   statement.setReturnArrays(true);
   data.archive = { info: db.prepare('SELECT source, count FROM details').get(), records: statement.all() };
   db.close();

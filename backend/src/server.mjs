@@ -149,7 +149,7 @@ export async function createAppServer({
         const data = database ? await database.get(id)
           : archive?.info ? { info: archive.info, result: archive.get(id) }
           : { info: null, result: null };
-        if (!data.result) return res.writeHead(404).end();
+        if (!data.result || data.result.license_conflict === 'true') return res.writeHead(404).end();
         return json(res, data);
       }
       if (route.startsWith('/api/download/')) return await download(req, res, route.slice('/api/download/'.length), true);

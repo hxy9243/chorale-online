@@ -18,7 +18,8 @@ const relevanceSql = (row) => `sum(
 const searchSql = `
   WITH matching AS MATERIALIZED (
     SELECT id, document, document_length
-    FROM archive_score WHERE document @@ to_tsquery('simple', $1)
+    FROM archive_score
+    WHERE document @@ to_tsquery('simple', $1) AND license_conflict <> 'true'
   ), ranked AS (
     SELECT matching.id, ${relevanceSql('matching')} AS relevance
     FROM matching
@@ -46,24 +47,27 @@ const hasRowNumSql = `
 const byRowNumsSql = `
   SELECT ${scoreColumns}
   FROM archive_score score
-  WHERE score.row_num = ANY ($1::integer[])
+  WHERE score.row_num = ANY ($1::integer[]) AND score.license_conflict <> 'true'
 `;
 const sampleSql = `
   SELECT ${scoreColumns}
   FROM archive_score score TABLESAMPLE SYSTEM ($2)
+  WHERE score.license_conflict <> 'true'
   ORDER BY random()
   LIMIT $1
 `;
 const randomSql = `
   SELECT ${scoreColumns}
   FROM archive_score score
+  WHERE score.license_conflict <> 'true'
   ORDER BY random()
   LIMIT $1
 `;
 const byIdSql = `
-  SELECT ${scoreColumns}, to_jsonb(score)->'attribution' AS attribution
+  SELECT ${scoreColumns}, to_jsonb(score)->'attribution' AS attribution,
+    nullif(to_jsonb(score)->>'source', '') AS source, nullif(to_jsonb(score)->>'license', '') AS license
   FROM archive_score score
-  WHERE score.id = $1
+  WHERE score.id = $1 AND score.license_conflict <> 'true'
 `;
 
 function sampleIndices(total, count) {
@@ -142,6 +146,9 @@ const facetCounts = facetKeys.map((key) => `'${key}', (
   ) item
 )`).join(',');
 const formTerms = [...new Set(Object.keys(formWords).map((word) => word.normalize('NFD').replace(/\p{M}/gu, '')))].join(' | ');
+const availabilitySql = (hasFiles) => hasFiles ? `score.license_conflict = 'false' AND EXISTS (
+  SELECT 1 FROM archive_score_file file WHERE file.id = score.id
+)` : 'false';
 
 async function browsePage(client, { text, exact, page, selected, hasFiles }) {
   const { expression, patterns } = searchTerms(text, exact);
@@ -164,7 +171,8 @@ async function browsePage(client, { text, exact, page, selected, hasFiles }) {
           FROM regexp_split_to_table(score.instruments, '[;,]') AS part WHERE trim(part) <> ''
         ) END AS names
       ) parts
-      WHERE ${expression ? "score.document @@ to_tsquery('simple', $1::text)" : "$1::text = ''"}
+      WHERE score.license_conflict <> 'true'
+        AND ${expression ? "score.document @@ to_tsquery('simple', $1::text)" : "$1::text = ''"}
     ), marked AS MATERIALIZED (
       SELECT *, ${matchingFacets} FROM candidates
     ), matching AS MATERIALIZED (
@@ -187,7 +195,7 @@ async function browsePage(client, { text, exact, page, selected, hasFiles }) {
     FROM ranked JOIN archive_score score USING (id) JOIN marked USING (id)
     CROSS JOIN LATERAL (
       SELECT ${scoreColumns}, nullif(marked.form[1], '') AS form,
-        ${hasFiles ? 'EXISTS (SELECT 1 FROM archive_score_file file WHERE file.id = score.id)' : 'false'} AS available
+        ${availabilitySql(hasFiles)} AS available
     ) result
   `, [expression, patterns, (page - 1) * browsePageSize, JSON.stringify(filters), JSON.stringify(instrumentAliases),
     JSON.stringify(archiveForms), JSON.stringify(formWords), '\\m(' + Object.keys(formWords).join('|') + ')\\M', formTerms]);
@@ -200,13 +208,10 @@ async function hasScoreFiles(client) {
 }
 
 export function postgresArchive(pool) {
-  let initialBrowse;
   return {
     async browse(params) {
       const { query, page, selected } = browseParams(params);
-      const initial = !query && page === 1 && facetKeys.every((key) => !selected[key].length);
-      if (initial && initialBrowse?.expires > Date.now()) return initialBrowse.request;
-      const request = withReadTransaction(pool, { info: null }, async (client, info) => {
+      return withReadTransaction(pool, { info: null }, async (client, info) => {
         if (!info) return {};
         const { text, exact, relaxed } = archiveQuery(query);
         const hasFiles = await hasScoreFiles(client);
@@ -217,20 +222,13 @@ export function postgresArchive(pool) {
         }
         return result;
       });
-      if (initial) {
-        initialBrowse = { request, expires: Date.now() + 60_000 };
-        request.then((value) => { if (!value.info && initialBrowse?.request === request) initialBrowse = null; },
-          () => { if (initialBrowse?.request === request) initialBrowse = null; });
-      }
-      return request;
     },
     async availability(ids) {
       return withReadTransaction(pool, { info: null, results: [] }, async (client, info) => {
-        if (info?.source !== 'openmusic') return { results: [] };
+        if (!info) return { results: [] };
         const hasFiles = await hasScoreFiles(client);
-        const { rows } = await client.query(`SELECT score.id,
-          ${hasFiles ? 'EXISTS (SELECT 1 FROM archive_score_file file WHERE file.id = score.id)' : 'false'} AS available
-          FROM archive_score score WHERE score.id = ANY ($1::text[])`, [ids]);
+        const { rows } = await client.query(`SELECT score.id, ${availabilitySql(hasFiles)} AS available
+          FROM archive_score score WHERE score.id = ANY ($1::text[]) AND score.license_conflict <> 'true'`, [ids]);
         return { results: rows };
       });
     },
@@ -269,8 +267,9 @@ export function postgresArchive(pool) {
           if (results.length < target) {
             ({ rows: results } = await client.query(randomSql, [target]));
           }
-          if (results.length && await hasScoreFiles(client)) {
-            const { rows: files } = await client.query('SELECT id FROM archive_score_file WHERE id = ANY ($1::text[])', [results.map(({ id }) => id)]);
+          const eligible = results.filter((record) => record.license_conflict === 'false').map(({ id }) => id);
+          if (eligible.length && await hasScoreFiles(client)) {
+            const { rows: files } = await client.query('SELECT id FROM archive_score_file WHERE id = ANY ($1::text[])', [eligible]);
             const available = new Set(files.map(({ id }) => id));
             results = results.map((record) => ({ ...record, available: available.has(record.id) }));
           } else results = results.map((record) => ({ ...record, available: false }));
@@ -291,7 +290,10 @@ export function postgresArchive(pool) {
       if (!id) return null;
       try {
         const { rows: [row] } = await pool.query(
-          'SELECT mxl, abc FROM archive_score_file WHERE id = $1',
+          `SELECT file.mxl, file.abc
+           FROM archive_score_file file
+           JOIN archive_score score ON score.id = file.id
+           WHERE file.id = $1 AND score.license_conflict = 'false'`,
           [id],
         );
         return row ?? null;

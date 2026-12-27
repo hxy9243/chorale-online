@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS archive_score (
     era text NOT NULL,
     time_signatures text NOT NULL,
     license_conflict text NOT NULL CHECK (license_conflict IN ('true', 'false', 'unknown')),
+    source text NOT NULL DEFAULT '',
+    license text NOT NULL DEFAULT '',
     search_text text NOT NULL,
     row_num integer,
     document tsvector GENERATED ALWAYS AS (to_tsvector('simple', search_text)) STORED,
@@ -25,7 +27,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS archive_score_row_num_idx ON archive_score (ro
 
 CREATE TABLE IF NOT EXISTS archive_info (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-    source text NOT NULL CHECK (source IN ('openmusic', 'pdmx')),
+    source text NOT NULL CHECK (source IN ('openmusic', 'pdmx', 'mixed')),
     count integer NOT NULL CHECK (count > 0),
     average_length double precision NOT NULL CHECK (average_length > 0)
 );

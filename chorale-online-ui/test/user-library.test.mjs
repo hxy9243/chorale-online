@@ -64,6 +64,10 @@ test('archive attribution distinguishes dataset and original format and accepts 
   const provenance = archiveSource(record, { source: 'openmusic' });
   assert.deepEqual(provenance, { name: 'Example archive', archive: 'OpenMusic', recordId: 'a1' });
   assert.equal(archiveSource({ ...record, provenance }, null, true).format, 'Compressed MusicXML (.mxl)');
+  assert.deepEqual(archiveSource({ id: 'l1', source: 'openscore-lieder', license: 'CC0-1.0' }, { source: 'mixed' }, true), {
+    archive: 'OpenScore Lieder', archiveUrl: 'https://github.com/OpenScore/Lieder', recordId: 'l1',
+    format: 'Compressed MusicXML (.mxl)', license: 'CC0-1.0',
+  });
   assert.equal(sourceUrl('javascript:alert(1)'), undefined);
   assert.equal(sourceUrl('https://user:password@example.org/edition'), undefined);
 });

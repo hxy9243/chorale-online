@@ -11,18 +11,21 @@ export function openArchive(path) {
   if (!existsSync(path)) return null;
   const db = new DatabaseSync(path, { readOnly: true });
   const info = db.prepare('SELECT source, count FROM details').get();
-  const bounds = db.prepare('SELECT min(rowid) AS minId, max(rowid) AS maxId FROM score');
+  const bounds = db.prepare("SELECT min(rowid) AS minId, max(rowid) AS maxId FROM score WHERE license_conflict <> 'true'");
   const search = db.prepare(`
     SELECT score.* FROM search JOIN score ON score.rowid = search.rowid
-    WHERE search MATCH ? ORDER BY rank, search.rowid LIMIT ? OFFSET ?
+    WHERE search MATCH ? AND score.license_conflict <> 'true' ORDER BY rank, search.rowid LIMIT ? OFFSET ?
   `);
-  const count = db.prepare('SELECT count(*) AS count FROM search WHERE search MATCH ?');
-  const byRowId = db.prepare('SELECT * FROM score WHERE rowid = ?');
-  const random = db.prepare('SELECT * FROM score ORDER BY random() LIMIT ?');
-  const byId = db.prepare('SELECT * FROM score WHERE id = ?');
-  const browseAll = db.prepare('SELECT * FROM score ORDER BY rowid');
+  const count = db.prepare(`
+    SELECT count(*) AS count FROM search JOIN score ON score.rowid = search.rowid
+    WHERE search MATCH ? AND score.license_conflict <> 'true'
+  `);
+  const byRowId = db.prepare("SELECT * FROM score WHERE rowid = ? AND license_conflict <> 'true'");
+  const random = db.prepare("SELECT * FROM score WHERE license_conflict <> 'true' ORDER BY random() LIMIT ?");
+  const byId = db.prepare("SELECT * FROM score WHERE id = ? AND license_conflict <> 'true'");
+  const browseAll = db.prepare("SELECT * FROM score WHERE license_conflict <> 'true' ORDER BY rowid");
   const browseMatches = db.prepare(`SELECT score.* FROM search JOIN score ON score.rowid = search.rowid
-    WHERE search MATCH ? ORDER BY rank, search.rowid`);
+    WHERE search MATCH ? AND score.license_conflict <> 'true' ORDER BY rank, search.rowid`);
   return {
     info,
     browse(params) {

@@ -39,15 +39,18 @@ async function readBatch(items, mxlRoot, concurrency = 24) {
   return results;
 }
 
-async function insertBatch(client, rows) {
+async function insertBatch(client, rows, { allowUnknown = false } = {}) {
   if (!rows.length) return 0;
   const ids = rows.map((row) => row.id);
   const bytes = rows.map((row) => row.mxl);
+  const licenseFilter = allowUnknown
+    ? "score.license_conflict <> 'true'"
+    : "score.license_conflict = 'false'";
   const { rowCount } = await client.query(`
     INSERT INTO archive_score_file (id, mxl)
     SELECT input.id, input.mxl
     FROM unnest($1::text[], $2::bytea[]) AS input(id, mxl)
-    JOIN archive_score score ON score.id = input.id
+    JOIN archive_score score ON score.id = input.id AND ${licenseFilter}
     ON CONFLICT (id) DO NOTHING
   `, [ids, bytes]);
   return rowCount ?? 0;
@@ -72,7 +75,9 @@ export async function backfillRowNum(client) {
   return rowCount ?? 0;
 }
 
-export async function importArchiveFiles(client, { csvPath, mxlDir, source = 'openmusic', batchSize = 250, limit = Infinity }) {
+export async function importArchiveFiles(client, {
+  csvPath, mxlDir, source = 'openmusic', batchSize = 250, limit = Infinity, allowUnknown = false,
+}) {
   const mxlRoot = resolve(mxlDir);
   const schema = await readFile(new URL('../src/archive-schema.sql', import.meta.url), 'utf8');
   await client.query(schema);
@@ -87,6 +92,7 @@ export async function importArchiveFiles(client, { csvPath, mxlDir, source = 'op
   let seen = 0;
   let loaded = 0;
   let inserted = 0;
+  let skippedConflicts = 0;
   const startedAt = Date.now();
 
   const flush = async () => {
@@ -94,10 +100,10 @@ export async function importArchiveFiles(client, { csvPath, mxlDir, source = 'op
     const files = await readBatch(batch, mxlRoot);
     batch = [];
     loaded += files.length;
-    inserted += await insertBatch(client, files);
+    inserted += await insertBatch(client, files, { allowUnknown });
     if (seen % 10_000 < batchSize) {
       const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
-      console.log(`Progress: scanned=${seen.toLocaleString()} read=${loaded.toLocaleString()} inserted=${inserted.toLocaleString()} (${secs}s)`);
+      console.log(`Progress: scanned=${seen.toLocaleString()} read=${loaded.toLocaleString()} inserted=${inserted.toLocaleString()} skipped_conflicts=${skippedConflicts.toLocaleString()} (${secs}s)`);
     }
   };
 
@@ -106,7 +112,12 @@ export async function importArchiveFiles(client, { csvPath, mxlDir, source = 'op
     if (seen >= limit) break;
     const relPath = row.path?.trim();
     const key = field(row, 'sheet_key', 'path', 'id') || 'row:' + rowIndex;
+    const conflict = field(row, 'license_conflict').toLowerCase();
     rowIndex++;
+    if (conflict === 'true' || (!allowUnknown && conflict !== 'false')) {
+      skippedConflicts++;
+      continue;
+    }
     if (!relPath) continue;
     const id = createHash('sha256').update(source + '/' + key).digest('hex').slice(0, 32);
     batch.push({ id, relPath });
@@ -115,7 +126,7 @@ export async function importArchiveFiles(client, { csvPath, mxlDir, source = 'op
   }
   await flush();
   await client.query('ANALYZE archive_score_file');
-  return { scanned: seen, read: loaded, inserted };
+  return { scanned: seen, read: loaded, inserted, skippedConflicts };
 }
 
 async function main() {
@@ -126,10 +137,11 @@ async function main() {
       source: { type: 'string', default: 'openmusic' },
       limit: { type: 'string' },
       'skip-row-num': { type: 'boolean', default: false },
+      'allow-unknown': { type: 'boolean', default: false },
     },
   });
   if (!csvPath || !values['mxl-dir'] || !['openmusic', 'pdmx'].includes(values.source)) {
-    throw new Error('Usage: npm run import:files -- <metadata.csv> --mxl-dir <mxl/> [--source openmusic|pdmx]');
+    throw new Error('Usage: npm run import:files -- <metadata.csv> --mxl-dir <mxl/> [--source openmusic|pdmx] [--allow-unknown]');
   }
   if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the Postgres database before importing.');
   const limit = values.limit ? Number.parseInt(values.limit, 10) : Infinity;
@@ -142,9 +154,9 @@ async function main() {
       console.log(`row_num updated for ${updated.toLocaleString()} rows.`);
     }
     const summary = await importArchiveFiles(client, {
-      csvPath, mxlDir: values['mxl-dir'], source: values.source, limit,
+      csvPath, mxlDir: values['mxl-dir'], source: values.source, limit, allowUnknown: values['allow-unknown'],
     });
-    console.log(`Done: scanned=${summary.scanned.toLocaleString()} read=${summary.read.toLocaleString()} inserted=${summary.inserted.toLocaleString()}`);
+    console.log(`Done: scanned=${summary.scanned.toLocaleString()} read=${summary.read.toLocaleString()} inserted=${summary.inserted.toLocaleString()} skipped_conflicts=${summary.skippedConflicts.toLocaleString()}`);
   } finally {
     await client.end();
   }

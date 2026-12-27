@@ -20,15 +20,21 @@ def field(row, *names):
             return value[:350]
     return ""
 
+skipped_conflicts = 0
+
 def records(reader):
+    global skipped_conflicts
     for number, row in enumerate(reader):
+        flag = field(row, "license_conflict").lower()
+        if flag == "true":
+            skipped_conflicts += 1
+            continue
         title = field(row, "title", "movement_title", "song_name", "name")
         composer = field(row, "composer", "composer_name", "artist", "artist_name")
         key = field(row, "keys", "key")
         instruments = field(row, "instruments", "instrumentation", "instrument")
         year = field(row, "year")
-        flag = field(row, "license_conflict").lower()
-        conflict = flag if flag in {"true", "false"} else "unknown"
+        conflict = "false" if flag == "false" else "unknown"
         tag = hashlib.sha256(f"{args.source}/{number}".encode()).hexdigest()[:16]
         yield (tag, title or "Untitled score", composer, instruments, year, key, conflict, field(row, "era"))
 
@@ -59,6 +65,6 @@ try:
                 parser.error("CSV has no records")
             db.execute("INSERT INTO details VALUES (?,?)", (args.source, count))
     os.replace(temp, args.output)
-    print(f"Indexed {count:,} metadata records from {args.source}.")
+    print(f"Indexed {count:,} metadata records from {args.source} (skipped {skipped_conflicts:,} license conflicts).")
 finally:
     temp.unlink(missing_ok=True)

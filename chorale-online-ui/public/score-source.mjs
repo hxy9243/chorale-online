@@ -17,10 +17,14 @@ export function editionSource(work) {
 const archives = {
   openmusic: { archive: 'OpenMusic' },
   pdmx: { archive: 'PDMX', archiveUrl: 'https://doi.org/10.5281/zenodo.15571083' },
+  'dcml-bach-chorales': { archive: 'DCML Bach Chorales', archiveUrl: 'https://github.com/DCMLab/bach_chorales' },
+  'openscore-lieder': { archive: 'OpenScore Lieder', archiveUrl: 'https://github.com/OpenScore/Lieder' },
 };
 
 export function archiveSource(record, info, converted = false) {
-  const known = { ...archives[info?.source], ...record.provenance };
+  const provider = record.source || info?.source;
+  const archive = Object.hasOwn(archives, provider) ? archives[provider] : { archive: provider === 'mixed' ? undefined : provider };
+  const known = { ...archive, ...record.provenance };
   const attribution = record.attribution;
   return fields({
     name: attribution?.name || known.name,
@@ -29,6 +33,7 @@ export function archiveSource(record, info, converted = false) {
     archive: known.archive,
     archiveUrl: sourceUrl(known.archiveUrl),
     recordId: record.id,
+    license: record.license || known.license,
   });
 }
 

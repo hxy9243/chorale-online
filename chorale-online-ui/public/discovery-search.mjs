@@ -65,6 +65,7 @@ export function browseRecords(records, params, alreadyMatched = false) {
   const results = [];
   let matches = 0;
   for (const score of records) {
+    if (score.license_conflict === 'true') continue;
     if (!alreadyMatched && terms.length) {
       const text = fold([score.title, score.composer, score.work, score.collection, score.instrument,
         score.instruments, score.period, score.era, score.musical_key].join(' '));

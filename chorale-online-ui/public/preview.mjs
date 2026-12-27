@@ -26,6 +26,7 @@ function previewArchive(data, params) {
   const offset = (page - 1) * 25;
   let matches = 0;
   for (let index = 0; index < indexed.length; index++) {
+    if (data.records[index][6] === 'true') continue;
     if (!terms.every((term) => indexed[index].some((token) => token.startsWith(term)))) continue;
     if (matches >= offset && results.length < 25) results.push(archiveRecord(data.records[index]));
     matches++;
@@ -35,7 +36,7 @@ function previewArchive(data, params) {
 
 function previewShuffle(data, params) {
   const limit = clampLimit(params.get('limit'));
-  const pool = data.records.slice();
+  const pool = data.records.filter((row) => row[6] !== 'true');
   const count = Math.min(limit, pool.length);
   for (let i = 0; i < count; i++) {
     const index = i + Math.floor(Math.random() * (pool.length - i));
@@ -86,7 +87,7 @@ export async function getResource(path) {
     if (rest.endsWith('/abc')) return new Response('Not found', { status: 404 });
     const id = rest;
     if (!id || id.includes('/') || id.length > 220 || !hasArchive) return new Response('Not found', { status: 404 });
-    const row = data.archive.records.find((entry) => entry[0] === id);
+    const row = data.archive.records.find((entry) => entry[0] === id && entry[6] !== 'true');
     return row ? Response.json({ info: data.archive.info, result: archiveRecord(row) })
       : new Response('Not found', { status: 404 });
   }
