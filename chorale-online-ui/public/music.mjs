@@ -1,4 +1,36 @@
-export { scoreTimeline } from './vendor/chorale-score.mjs';
+import { scoreTimeline as buildScoreTimeline } from './vendor/chorale-score.mjs';
+
+export function scoreTimeline(tune) {
+  return buildScoreTimeline({
+    setUpAudio: () => tune.setUpAudio({ chordsOff: true }),
+    millisecondsPerMeasure: (tempo) => tune.millisecondsPerMeasure(tempo),
+    getBarLength: () => tune.getBarLength(),
+    setTiming: () => tune.setTiming(),
+    get totalTime() { return tune.totalTime; },
+  });
+}
+
+// The sample file holds A0–C8 in minor thirds, in consecutive five-second slots.
+const pianoFirstPitch = 21;
+const pianoPitchStep = 3;
+const pianoSampleCount = 30;
+const pianoSampleSeconds = 5;
+const pianoBuffers = new WeakMap();
+
+function loadGrandPiano(context) {
+  if (!pianoBuffers.has(context)) {
+    const url = globalThis.choralePreview?.grandPianoUrl ?? '/assets/grand-piano.mp3';
+    const loading = fetch(url).then((response) => {
+      if (!response.ok) throw new Error(`Piano samples returned HTTP ${response.status}.`);
+      return response.arrayBuffer();
+    }).then((bytes) => context.decodeAudioData(bytes)).catch((error) => {
+      pianoBuffers.delete(context);
+      throw new Error('The grand piano voice could not be loaded.', { cause: error });
+    });
+    pianoBuffers.set(context, loading);
+  }
+  return pianoBuffers.get(context);
+}
 
 export function lastIndexAt(items, time, timestamp) {
   let low = 0;
@@ -52,10 +84,11 @@ export class Player {
   async prepare() {
     await this.context.resume();
     if (this.context.state !== 'running') throw new Error('The browser did not start audio.');
+    this.piano ??= await loadGrandPiano(this.context);
   }
 
   start() {
-    if (this.running || !this.notes.length || this.duration <= 0) return;
+    if (this.running || !this.piano || !this.notes.length || this.duration <= 0) return;
     if (this.loop && (this.offset < this.loop.start || this.offset >= this.loop.end)) this.offset = this.loop.start;
     if (this.offset >= this.duration) this.offset = 0;
     this.running = true;
@@ -131,28 +164,33 @@ export class Player {
 
   sound(note) {
     const now = this.context.currentTime;
-    const start = Math.max(now + .002, this.epoch + (note.onsetSeconds - this.offset) / this.rate);
+    const onset = this.epoch + (note.onsetSeconds - this.offset) / this.rate;
+    const start = Math.max(now + .002, onset);
     const noteEnd = Math.min(note.onsetSeconds + note.durationSeconds, this.loop?.end ?? Infinity);
     const end = this.epoch + (noteEnd - this.offset) / this.rate;
     if (end <= start) return;
-    const length = end - start;
-    const volume = Math.max(.004, Math.min(.12, (note.volume ?? 90) / 128 * .085));
-    const gain = this.context.createGain();
-    const fundamental = 440 * 2 ** ((note.midiPitch - 69) / 12);
-    gain.connect(this.bus);
-    gain.gain.setValueAtTime(.0001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + .005);
-    gain.gain.setTargetAtTime(volume * .28, start + .005, .13);
-    gain.gain.setTargetAtTime(.0001, start + Math.max(.008, length), .018);
 
-    const piano = this.wave ??= this.context.createPeriodicWave(
-      new Float32Array(6), new Float32Array([0, 1, .27, .11, .05, .025]));
-    const osc = this.context.createOscillator();
-    osc.setPeriodicWave(piano);
-    osc.frequency.value = fundamental;
-    osc.connect(gain);
-    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
-    osc.start(start);
-    osc.stop(end + .10);
+    const sampleIndex = Math.max(0, Math.min(pianoSampleCount - 1,
+      Math.round((note.midiPitch - pianoFirstPitch) / pianoPitchStep)));
+    const referencePitch = pianoFirstPitch + sampleIndex * pianoPitchStep;
+    const pitchRatio = 2 ** ((note.midiPitch - referencePitch) / 12);
+    const sampleOffset = sampleIndex * pianoSampleSeconds + (start - onset) * pitchRatio;
+    const sampleEnd = Math.min((sampleIndex + 1) * pianoSampleSeconds, this.piano.duration);
+    if (sampleOffset >= sampleEnd) return;
+
+    const velocity = Math.max(0, Math.min(127, note.volume ?? 90));
+    const volume = .32 * (velocity / 100) ** 1.5;
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = this.piano;
+    source.playbackRate.value = pitchRatio;
+    source.connect(gain);
+    gain.connect(this.bus);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(volume, Math.min(start + .005, end));
+    gain.gain.setTargetAtTime(0, end, .025);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    source.start(start, sampleOffset);
+    source.stop(Math.min(end + .12, start + (sampleEnd - sampleOffset) / pitchRatio));
   }
 }

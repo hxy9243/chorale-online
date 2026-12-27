@@ -21,6 +21,7 @@ function asset(name, mime) {
   const contents = readFileSync(new URL('../public/assets/' + name, import.meta.url));
   return 'data:' + mime + ';base64,' + contents.toString('base64');
 }
+data.grandPianoUrl = asset('grand-piano.mp3', 'audio/mpeg');
 const styles = ['styles.css', 'vendor/chorale-tokens.css', 'vendor/chorale-workspace/workspace.css', 'studio.css'];
 const css = styles.map(input).join('\n').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, font) => asset(font, 'font/woff2'));
 const main = readFileSync(bundle, 'utf8');
@@ -29,7 +30,7 @@ const notices = [
   'chorale-score-LICENSE.txt',
   'chorale-workspace/LICENSE.txt',
 ].map((file) => input('vendor/' + file)).concat(
-  ['dm-sans', 'dm-mono', 'instrument-serif'].map((font) => input('assets/' + font + '-LICENSE.txt')),
+  ['dm-sans', 'dm-mono', 'instrument-serif', 'grand-piano'].map((assetName) => input('assets/' + assetName + '-LICENSE.txt')),
 ).join('\n\n').replaceAll('-->', '--&gt;');
 const template = input('index.html')
   .replaceAll('/assets/chorale.svg', asset('chorale.svg', 'image/svg+xml'))

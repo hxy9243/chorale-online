@@ -23,6 +23,7 @@ const types = {
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
 };
 const host = '127.0.0.1';
 const json = (res, data) => res.writeHead(200, { 'Content-Type': types['.json'] }).end(JSON.stringify(data));

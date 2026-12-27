@@ -97,3 +97,16 @@ test('Bach excerpt retains the F-sharp in bar six and eight measures of playback
   assert.ok(Math.abs(duration - 8 * 4 * 60 / 72) < .002);
   assert.equal(notes.filter(note => note.midiPitch === 66).length, 4);
 });
+
+test('playback ignores chord-symbol accompaniment while retaining written chords and voices', () => {
+  const abc = [
+    'X:1', 'M:4/4', 'L:1/4', 'V:M clef=treble', 'V:B clef=bass', 'K:C',
+    '[V:M] "C"C2 [EG]2 | "G7"G4 |]', '[V:B] C,4 | G,,4 |]',
+  ].join('\n');
+  const [tune] = abcjs.parseOnly(abc);
+  tune.setTiming = () => [];
+  const { notes } = scoreTimeline(tune);
+  assert.deepEqual(Array.from(notes, ({ midiPitch }) => midiPitch).sort((a, b) => a - b), [43, 48, 60, 64, 67, 67]);
+  assert.equal(new Set(notes.map(({ voice }) => voice)).size, 2);
+  assert.ok(tune.setUpAudio().tracks.flat().filter(({ cmd }) => cmd === 'note').length > notes.length);
+});

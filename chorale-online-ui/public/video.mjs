@@ -113,6 +113,8 @@ export async function recordVideo({ audio, timeline, rate, score, notation, view
   let frame = 0;
   let started = false;
   try {
+    await player.prepare();
+    signal.throwIfAborted();
     return await new Promise((success, failure) => {
       function stop() {
         if (recorder.state !== 'inactive') recorder.stop();

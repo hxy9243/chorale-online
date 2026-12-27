@@ -16,6 +16,7 @@ const types = {
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
 };
 
 const host = '127.0.0.1';

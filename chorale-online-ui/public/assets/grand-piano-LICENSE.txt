@@ -1,0 +1,12 @@
+Salamander Grand Piano V3 by Alexander Holm
+Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+
+Source: https://sfzinstruments.github.io/pianos/salamander/
+Sample distribution: https://github.com/sfzinstruments/SalamanderGrandPiano/tree/3382bf9496bba2486f5ab0de55a264d1dfc38404
+
+Chorale Online uses isolated Yamaha C5 key samples from velocity layer 8.
+Samples are mixed to mono, resampled to 32 kHz, peak-scaled as a group, and
+trimmed or padded to five seconds with a final fade. They are encoded
+together as MP3 in ascending pitch, every three semitones from A0 to C8.
+The samples retain their original CC BY 3.0 license.
