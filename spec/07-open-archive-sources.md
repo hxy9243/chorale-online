@@ -34,16 +34,26 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 - **Conflict exclusion:** When importing from official PDMX CSVs (`--source pdmx`), the 31,221 uploads with `license_conflict = 'true'` are strictly excluded; only the `no_license_conflict` subset (222,856 scores) is eligible for `license_conflict = 'false'` score-file serving.
 - **Attribution:** Credit PDMX / OpenMusic when displaying or exporting records; never expose raw filesystem paths, `sheet_key`, or upstream score URLs.
 
-### 3. Clean CC0 / Verified Symbolic Corpora (MusicXML & MuseScore → `.mxl`)
+### 3. Approved Open & Creative Commons Symbolic Corpora (MusicXML & MuseScore → `.mxl`)
+
+Owner policy: Chorale Online remains free and open-source, so **Creative Commons licenses (`CC0-1.0`, `CC-BY`, `CC-BY-SA-4.0`, `CC-BY-NC-SA-4.0`)** are approved provided every score carries exact `license`, `license_url`, `attribution`, and full upstream lineage (`source`, `source_url`, `source_ref` commit SHA, `source_path`, `imported_at`, `license_conflict = 'false'`). Unlicensed repositories are strictly skipped.
 
 | Source | Repository | Format | License | Attribution / Requirements | Ingestion Status |
 | --- | --- | --- | --- | --- | --- |
-| **DCMLab/bach_chorales** | `github.com/DCMLab/bach_chorales` | `.mscx` / TSV → `.mxl` | **CC0 1.0** (verified in `README.md` and `.zenodo.json`) | Public domain dedication; note README warns Capella→MuseScore conversion introduced incorrect accidentals requiring future pitch-class verification | **Imported (361/361 `.mxl`)** |
-| **OpenScore Lieder** | `github.com/OpenScore/Lieder` | `.mxl` (verified pre-exported) | **CC0 1.0** (verified in `LICENSE.txt`) | Public domain dedication; credit OpenScore Lieder Corpus | **Imported (1,462/1,462 `.mxl`)** |
-| **OpenScore String Quartets** | `github.com/OpenScore/StringQuartets` | `.mxl` (verified pre-exported) | **CC0 1.0** (verified in `LICENSE.txt`) | Public domain dedication; credit OpenScore String Quartets Corpus | **Imported (196/196 `.mxl`)** |
-| **When-in-Rome** | `github.com/MarkGotham/When-in-Rome` (~193 MB) | `.mxl` / `.musicxml` + RomanText | **Per-subcorpus** (no top-level repo license; mostly CC BY / CC BY-SA 4.0 / CC0) | Must verify **per-subcorpus** license file before import; preserve attribution & share-alike terms | Candidate / selected verified subcorpora |
-| **ASAP Dataset** | `github.com/fosfrancesco/asap-dataset` | MusicXML + MIDI | Open research / CC variants (**verify per file**) | Verify component/file terms before redistribution; keep aligned performance attribution | Deferred pending per-file audit |
-| **music21 Corpus** | `github.com/cuthbertLab/music21` | MusicXML / `**kern` | Code: BSD; corpus: mostly PD + encoder permission | Verify per-subcorpus encoder permissions before redistributing | Deferred pending per-subcorpus audit |
+| **DCMLab/bach_chorales** | `github.com/DCMLab/bach_chorales` | `.mscx` / TSV → `.mxl` | **CC0-1.0** (`README.md`, `.zenodo.json`) | Public domain dedication; note README warns Capella→MuseScore conversion introduced incorrect accidentals requiring future pitch-class verification | **Imported (361/361)** |
+| **OpenScore Lieder** | `github.com/OpenScore/Lieder` | `.mxl` | **CC0-1.0** (`LICENSE.txt`) | Credit OpenScore Lieder Corpus | **Imported (1,462/1,462)** |
+| **OpenScore String Quartets** | `github.com/OpenScore/StringQuartets` | `.mxl` | **CC0-1.0** (`LICENSE.txt`) | Credit OpenScore String Quartets Corpus | **Imported (196/196)** |
+| **fosfrancesco/asap-dataset** | `github.com/fosfrancesco/asap-dataset` | `.musicxml` (packed → `.mxl`) | **CC-BY-NC-SA-4.0** (`LICENSE.md`, `README.md`) | Cite Foscarin et al. (2020), ASAP Dataset v1.1; NonCommercial + ShareAlike | **Imported (235/235)** |
+| **MarkGotham/When-in-Rome** | `github.com/MarkGotham/When-in-Rome` | `.mxl` + companion `.rntxt` | **CC-BY-SA-4.0** (`README.md`) | Credit Mark Gotham et al. & original subcorpus attributions; ShareAlike. Imported 4 non-duplicate subcorpora (`Keyboard_Other`, `Piano_Sonatas`, `Variations_and_Grounds`, `Orchestral`); skipped `OpenScore-LiederCorpus` & `Quartets` to avoid duplicating CC0 OpenScore imports | **Imported (86/86)** |
+| **DCMLab/beethoven_piano_sonatas** | `github.com/DCMLab/beethoven_piano_sonatas` | `.mscx` / TSV → `.mxl` | **CC-BY-NC-SA-4.0** (`LICENSE`) | Cite Hentschel et al., Distant Listening Corpus; NonCommercial + ShareAlike | **Imported (90/91; 1 failed: `MS3/02-4.mscx`)** |
+| **DCMLab/chopin_mazurkas** | `github.com/DCMLab/chopin_mazurkas` | `.mscx` / TSV → `.mxl` | **CC-BY-NC-SA-4.0** (`LICENSE`) | Cite Hentschel et al., Distant Listening Corpus; NonCommercial + ShareAlike | **Imported (56/56)** |
+| **DCMLab/debussy_suite_bergamasque** | `github.com/DCMLab/debussy_suite_bergamasque` | `.mscx` / TSV → `.mxl` | **CC-BY-NC-SA-4.0** (`LICENSE`) | Cite Hentschel et al., Distant Listening Corpus; NonCommercial + ShareAlike | **Imported (4/4)** |
+| **music21 Corpus** | `github.com/cuthbertLab/music21` | MusicXML / `**kern` | Code: BSD; corpus: mixed | Verify per-subcorpus encoder permissions before redistributing | Deferred pending per-subcorpus audit |
+
+**Corpus metadata & companion annotations:**
+- **`asap-dataset`** (235 solo piano scores across 16 composers: Beethoven 63, Bach 59 [29 WTC Prelude/Fugue pairs + Italian Concerto], Chopin 36 [Ballades 1–4, Barcarolle, Berceuse Op. 57, Études Op. 10/25, Polonaise Op. 53, Scherzos 1–3, Sonatas 2–3], Liszt 17, Schubert 15, Haydn 12, Schumann 11, Mozart 6, Rachmaninoff 4, Ravel 4, Debussy 2, Scriabin 2, Balakirev 1, Brahms 1, Glinka 1, Prokofiev 1). Note: raw `.musicxml` files lack `<work-title>`/`<creator>` tags, so metadata is enriched from `metadata.csv`. Upstream also provides aligned MIDI performances and beat/downbeat annotations.
+- **`when-in-rome`** (86 non-duplicate `.mxl` scores: all 24 WTC Book I Preludes [BWV 846–869], Chopin Études Op. 10 No. 1/12 & Prelude Op. 28 No. 20, 54 Mozart Piano Sonata movements [K. 279–K. 576], Bach B-minor Mass *Crucifixus* & Partita No. 2 *Chaconne*, Purcell *Chacony* Z730 & Sonata Z807, Haydn Symphony No. 104 I). Companion `.rntxt` Roman numeral harmonic analyses exist in-repo for future analysis overlays.
+- **DCMLab piano corpora** (`beethoven_piano_sonatas`, `chopin_mazurkas`, `debussy_suite_bergamasque`): expert-engraved `.mscx` converted via `MuseScore4 4.7.4` offscreen mode, with companion `harmonies/`, `chords/`, `measures/`, and `notes/` TSV annotations available upstream.
 
 ### 4. Native ABC Corpora (No MusicXML Conversion Needed)
 
@@ -53,9 +63,23 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 | **The Session** (`adactio/TheSession-data`) | ABC (CSV / JSON) | **ODbL 1.0** (share-alike) | Preserve share-alike obligations, individual composer credits (some living composers), and verify AI/LLM usage restrictions | Deferred until ODbL attribution & living-composer filtering are wired |
 | **Essen Folksong Database** | EsAC / `**kern` → ABC bundles | PD melodies; converted bundles often **CC BY / CC BY-SA 4.0** | Verify exact bundle license and preserve attribution / share-alike | Mostly monophonic folk melodies |
 
-## Restricted / Non-Commercial Sources (Do Not Enable for Commercial Redistribution)
+## Evaluated & Skipped Sources (License or Conversion Blockers)
 
-- **DCML Mozart / Beethoven / Chopin corpora** (and other DCML corpora outside `bach_chorales`): Expert harmony, phrase, and cadence annotations (`.mscx` + `.tsv`), typically licensed **CC BY-NC-SA 4.0** (NonCommercial + ShareAlike). **Do not redistribute commercially** without separate legal review and explicit per-repo license verification.
+- **`humdrum-tools/bach-wtc`** (commit `0b4f4d84b90b254615e7ac09730ec473c9611cb6`): **Skipped** — no `LICENSE` file; `.krn` headers explicitly state `!!!YEC: Copyright (c) 1994, 2000 Center for Computer Assisted Research in the Humanities` and `!!!YEM: Rights to all derivative editions reserved`.
+- **`humdrum-tools/bach-wtc-fugues`** (commit `5095752e0503c63663f28f4b8d21a5b6ea081a08`): **Skipped** — no `LICENSE` file; `.krn` headers explicitly state `!!!YEC: Copyright 1994, David Huron` and `!!!YEM: Rights to all derivative electronic formats reserved.` (Also no local `hum2xml` or `music21` converter installed.)
+- **`musetrainer/library` & `yufanyufan/open_music_sheet`**: **Skipped** — no clear open license; excluded per policy.
+- **Open Goldberg Variations (BWV 988, CC0-1.0)**: Checked Wikimedia Commons & Internet Archive (`OpenGoldbergVariations`, `cassetteur-open-goldberg-v1`, `The_Open_Goldberg_Variations-11823`). Those public mirrors host **PDF scores and audio recordings only** (no `.mscz`/`.mscx`/`.mxl`). GitHub `petal2020/petal_bach_goldberg-variations` (CC0-1.0) contains tempo/repeat TSV datasets only.
+- **`ksnortum/bach-goldberg`** (commit `970dc7ccf194639ec97dddfb660fde3d775de35c`): Licensed **CC BY-SA 4.0** (declared in `README.md` and `includes/header-paper.ily`, derived in part from Open Goldberg Variations). Contains LilyPond `.ly` engraving sources only — `lilypond` 2.26.0 compiles to PDF/SVG/MIDI, not MusicXML/MXL, so clean `.mxl` conversion is not yet available.
+
+## Remaining Repertoire Gaps
+
+- **Chopin Nocturne Op. 9 No. 1**: **Not yet present** in any verified CC/PD symbolic corpus audited here (`asap-dataset` has no Chopin Nocturnes; `When-in-Rome` has Chopin Études Op. 10 No. 1/12 & Prelude Op. 28 No. 20; `DCMLab/chopin_mazurkas` has Mazurkas only; `musetrainer/library` is unlicensed and skipped).
+- **Bach Well-Tempered Clavier (BWV 846–893)**: **39/48 distinct BWV numbers present (82 playable scores)** — all 24/24 Book I Preludes (via When-in-Rome), 14/24 Book I Fugues (via ASAP), and 15/24 Book II Prelude+Fugue pairs (via ASAP). Missing BWVs: `871, 872, 877, 878, 879, 881, 882, 886, 890` (plus 10 Book I Fugues).
+- **Bach Goldberg Variations (BWV 988)**: **Not yet present** — no direct, ungated CC0 `.mscz`/`.mscx`/`.mxl` source found; LilyPond `.ly` → `.mxl` conversion remains a future path for `ksnortum/bach-goldberg` (CC BY-SA 4.0).
+
+## Commercial / Non-Commercial Note
+
+Corpora tagged `CC-BY-NC-SA-4.0` (`asap-dataset`, `dcml-beethoven-sonatas`, `dcml-chopin-mazurkas`, `dcml-debussy-bergamasque`) are approved for Chorale Online's free, open-source deployment with full attribution and lineage. **Do not redistribute these NC-licensed corpora commercially** without separate licensing clearance.
 
 ## Explicitly Excluded Sources
 
@@ -79,16 +103,21 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 
 `archive_info.source` allows `'openmusic'`, `'pdmx'`, `'mixed'`, and `'curated'`.
 
-## Local PostgreSQL Snapshot (Dec 26, 2026 — Verified CC0 Archive)
+## Local PostgreSQL Snapshot (Dec 26, 2026 — Verified CC Archive)
 
-Database: `chorale_online` on `127.0.0.1:55432` (PostgreSQL 17).
+Database: `chorale_online` on `127.0.0.1:55432` (PostgreSQL 17/18).
 
 - **Purged stale rows (`source = 'openmusic'`, `license_conflict IN ('unknown', 'true')`):** `254,034` rows from `archive_score` and `254,034` matching rows from `archive_score_file` deleted inside a single transaction.
-- **Active verified CC0 corpora (`license_conflict = 'false'`, `CC0-1.0`):**
-  - **`dcml-bach-chorales`**: `361/361` `.mxl` blobs (`0` failed, `0` skipped) · `github.com/DCMLab/bach_chorales` · commit `b8169ca06d9e183c59f317cce3b3b1e369f70d78` · full lineage backfilled for all `361/361` rows.
-  - **`openscore-lieder`**: `1,462/1,462` `.mxl` blobs (`0` failed, `0` skipped oversize) · `github.com/OpenScore/Lieder` · commit `38c5db510224d9facdc4b08d741fc788cfb58ea8` · `LICENSE.txt` verified `CC0 1.0 Universal` · `0` empty composers after XML metadata extraction.
-  - **`openscore-string-quartets`**: `196/196` `.mxl` blobs (`0` failed, `0` skipped oversize) · `github.com/OpenScore/StringQuartets` · commit `2614b0b2958dd1ce3f52e172a43e5f4d0e29570f` · `LICENSE.txt` verified `CC0 1.0 Universal`.
-- **Recomputed index stats:** `archive_info.source = 'mixed'`, `archive_info.count = 2,019`, `archive_info.average_length = 28.899950470529966`. All `row_num` values are compacted densely `1..2019`.
-- **Repeatable command:** `npm --prefix backend run import:corpus -- --dir <path> --subdir <subpath> --extensions .mxl --source <name> --license <spdx> --source-url <url> --license-url <url> --attribution <text> --verify-license-file <relpath>`.
+- **Active verified corpora (`license_conflict = 'false'`, `0` missing lineage fields):**
+  - **`openscore-lieder`** (`CC0-1.0`): `1,462/1,462` `.mxl` · `github.com/OpenScore/Lieder` · `38c5db510224d9facdc4b08d741fc788cfb58ea8`
+  - **`dcml-bach-chorales`** (`CC0-1.0`): `361/361` `.mxl` · `github.com/DCMLab/bach_chorales` · `b8169ca06d9e183c59f317cce3b3b1e369f70d78`
+  - **`asap-dataset`** (`CC-BY-NC-SA-4.0`): `235/235` `.musicxml`→`.mxl` (`0` failed, `0` skipped) · `github.com/fosfrancesco/asap-dataset` · `afc815c75c42e83a79c03feb6da8a35e77d4c6b8`
+  - **`openscore-string-quartets`** (`CC0-1.0`): `196/196` `.mxl` · `github.com/OpenScore/StringQuartets` · `2614b0b2958dd1ce3f52e172a43e5f4d0e29570f`
+  - **`dcml-beethoven-sonatas`** (`CC-BY-NC-SA-4.0`): `90/91` `.mscx`→`.mxl` (`1` failed: `MS3/02-4.mscx`, `0` skipped) · `github.com/DCMLab/beethoven_piano_sonatas` · `ea7181bff88abc8713257234f7ec4033178c57a9`
+  - **`when-in-rome`** (`CC-BY-SA-4.0`): `86/86` `.mxl` (`Keyboard_Other` 27, `Piano_Sonatas` 54, `Variations_and_Grounds` 4, `Orchestral` 1; `0` failed, `0` skipped) · `github.com/MarkGotham/When-in-Rome` · `1c61fe41b8c2910296d7d2bcbf6476c7c1f2fe35`
+  - **`dcml-chopin-mazurkas`** (`CC-BY-NC-SA-4.0`): `56/56` `.mscx`→`.mxl` (`0` failed, `0` skipped) · `github.com/DCMLab/chopin_mazurkas` · `5931135e614985023b96de2a291c74b7ef90b287`
+  - **`dcml-debussy-bergamasque`** (`CC-BY-NC-SA-4.0`): `4/4` `.mscx`→`.mxl` (`0` failed, `0` skipped) · `github.com/DCMLab/debussy_suite_bergamasque` · `322ece590e536924308a551a69d9c1520248d3d5`
+- **Recomputed index stats:** `archive_info.source = 'mixed'`, `archive_info.count = 2,490`, `archive_info.average_length = 26.353413654618475`, `archive_term` = `4,985` terms, dense `row_num` `1..2490`, max `.mxl` size `824,652` bytes.
+- **Repeatable command:** `npm --prefix backend run import:corpus -- --dir <path> [--subdir <subpath>] --extensions <.mxl|.musicxml|.mscx> [--metadata-tsv <file>] --source <name> --license <spdx> --source-url <url> --license-url <url> --attribution <text> --verify-license-file <relpath>`.
 
 Note: `archive_score` includes `source`, `license`, `source_url`, `source_ref`, `source_path`, `license_url`, `attribution`, and `imported_at`, and `import-archive.mjs` preserves matching `archive_score_file` rows by default unless `--replace-files` is explicitly passed.

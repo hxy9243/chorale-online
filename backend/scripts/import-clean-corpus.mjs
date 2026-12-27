@@ -5,13 +5,12 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { DOMParser } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import pg from 'pg';
 import { indexMusic } from '../src/music-search.mjs';
 
 const execFileAsync = promisify(execFile);
-const scoreExtensions = new Set(['.mxl', '.mscx', '.mscz']);
+const scoreExtensions = new Set(['.mxl', '.mscx', '.mscz', '.musicxml', '.xml']);
 const maxMxlBytes = 2_000_000;
 
 async function collectFiles(dir, extensions = scoreExtensions, out = []) {
@@ -66,9 +65,20 @@ function timeSigFromRaw(raw) {
   return match ? match[1].replace(/\s+/g, '') : '';
 }
 
-function xmlText(parent, tagName) {
-  const node = parent?.getElementsByTagName?.(tagName)?.[0];
-  return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+function decodeXmlEntities(text) {
+  return String(text ?? '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tagText(xml, tagName) {
+  const m = xml.match(new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)</${tagName}>`, 'i'));
+  return m ? decodeXmlEntities(m[1].replace(/<[^>]+>/g, '')) : '';
 }
 
 function keyFromFifthsAndMode(fifthsRaw, modeRaw) {
@@ -94,46 +104,40 @@ async function readMxlMetadata(mxlBuffer) {
     const containerFile = zip.file('META-INF/container.xml');
     if (containerFile) {
       const containerXml = await containerFile.async('string');
-      const containerDoc = new DOMParser({ onError: () => {} }).parseFromString(containerXml, 'application/xml');
-      const rootfile = containerDoc.getElementsByTagName('rootfile')[0];
-      scorePath = rootfile?.getAttribute('full-path') || null;
+      const rootfileMatch = containerXml.match(/<rootfile[^>]*full-path="([^"]+)"/i);
+      scorePath = rootfileMatch?.[1] || null;
     }
     if (!scorePath || !zip.file(scorePath)) {
       scorePath = Object.keys(zip.files).find((name) => /\.(musicxml|xml)$/i.test(name) && !name.startsWith('META-INF/')) ?? null;
     }
     if (!scorePath) return {};
-    const xml = await zip.file(scorePath).async('string');
-    const doc = new DOMParser({ onError: () => {} }).parseFromString(xml, 'application/xml');
-    const work = doc.getElementsByTagName('work')[0];
-    const identification = doc.getElementsByTagName('identification')[0];
+    const xml = (await zip.file(scorePath).async('string')).slice(0, 64_000);
+    const workBlock = xml.match(/<work(?:\s[^>]*)?>([\s\S]*?)<\/work>/i)?.[1] ?? '';
+    const idBlock = xml.match(/<identification(?:\s[^>]*)?>([\s\S]*?)<\/identification>/i)?.[1] ?? '';
     let composer = '';
     let arranger = '';
-    if (identification) {
-      const creators = identification.getElementsByTagName('creator');
-      for (let i = 0; i < creators.length; i++) {
-        const type = (creators[i].getAttribute('type') || '').toLowerCase();
-        const text = (creators[i].textContent || '').replace(/\s+/g, ' ').trim();
-        if (!text) continue;
-        if (type === 'composer' && !composer) composer = text;
-        else if (type === 'arranger' && !arranger) arranger = text;
-      }
+    for (const m of idBlock.matchAll(/<creator(?:\s+[^>]*type="([^"]+)")?[^>]*>([\s\S]*?)<\/creator>/gi)) {
+      const type = (m[1] || '').toLowerCase();
+      const text = decodeXmlEntities(m[2].replace(/<[^>]+>/g, ''));
+      if (!text) continue;
+      if (type === 'composer' && !composer) composer = text;
+      else if (type === 'arranger' && !arranger) arranger = text;
     }
     const partNames = [];
-    const parts = doc.getElementsByTagName('score-part');
-    for (let i = 0; i < parts.length; i++) {
-      const name = xmlText(parts[i], 'part-name');
+    for (const m of xml.matchAll(/<score-part(?:\s[^>]*)?>([\s\S]*?)<\/score-part>/gi)) {
+      const name = tagText(m[1], 'part-name');
       if (name && !partNames.includes(name)) partNames.push(name);
     }
-    const keyNode = doc.getElementsByTagName('key')[0];
-    const fifths = xmlText(keyNode, 'fifths');
-    const mode = xmlText(keyNode, 'mode');
-    const timeNode = doc.getElementsByTagName('time')[0];
-    const beats = xmlText(timeNode, 'beats');
-    const beatType = xmlText(timeNode, 'beat-type');
+    const keyBlock = xml.match(/<key(?:\s[^>]*)?>([\s\S]*?)<\/key>/i)?.[1] ?? '';
+    const fifths = tagText(keyBlock, 'fifths');
+    const mode = tagText(keyBlock, 'mode');
+    const timeBlock = xml.match(/<time(?:\s[^>]*)?>([\s\S]*?)<\/time>/i)?.[1] ?? '';
+    const beats = tagText(timeBlock, 'beats');
+    const beatType = tagText(timeBlock, 'beat-type');
     return {
-      workTitle: xmlText(work, 'work-title'),
-      workNumber: xmlText(work, 'work-number'),
-      movementTitle: xmlText(doc, 'movement-title'),
+      workTitle: tagText(workBlock, 'work-title'),
+      workNumber: tagText(workBlock, 'work-number'),
+      movementTitle: tagText(xml, 'movement-title'),
       composer,
       arranger,
       instruments: partNames.join('; '),
@@ -152,6 +156,15 @@ async function detectGitHead(dir) {
   } catch {
     return '';
   }
+}
+
+async function packMusicXmlToMxl(xmlBuffer) {
+  const zip = new JSZip();
+  zip.file('META-INF/container.xml',
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<container><rootfiles><rootfile full-path="score.musicxml"/></rootfiles></container>\n');
+  zip.file('score.musicxml', xmlBuffer);
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
 }
 
 async function convertToMxl(srcPath, outPath, converter = 'mscore') {
@@ -218,31 +231,46 @@ export async function importCleanCorpus(client, {
       const ext = extname(fullPath).toLowerCase();
       let mxlPath = fullPath;
       try {
-        if (ext === '.mscx' || ext === '.mscz') {
-          const target = join(cacheRoot, relPath.replace(/\.(mscx|mscz)$/i, '.mxl'));
-          const existed = existsSync(target);
-          mxlPath = await convertToMxl(fullPath, target, converter);
-          if (!existed) converted++;
+        let mxl;
+        if (ext === '.musicxml' || ext === '.xml') {
+          const xmlBuf = await readFile(fullPath);
+          if (!xmlBuf.length) {
+            skippedOversize++;
+            continue;
+          }
+          mxl = await packMusicXmlToMxl(xmlBuf);
+        } else {
+          if (ext === '.mscx' || ext === '.mscz') {
+            const target = join(cacheRoot, relPath.replace(/\.(mscx|mscz)$/i, '.mxl'));
+            const existed = existsSync(target);
+            mxlPath = await convertToMxl(fullPath, target, converter);
+            if (!existed) converted++;
+          }
+          mxl = await readFile(mxlPath);
         }
-        const mxl = await readFile(mxlPath);
         if (!mxl.length || mxl.length > maxMxlBytes) {
           skippedOversize++;
           continue;
         }
         const tsvMeta = tsvMap.get(relPath) ?? tsvMap.get(basename(fullPath, ext)) ?? {};
-        const xmlMeta = (tsvMeta.workTitle && tsvMeta.composer) ? {} : await readMxlMetadata(mxl);
+        const xmlMeta = (tsvMeta.workTitle && tsvMeta.composer && tsvMeta.musical_key && tsvMeta.time_signatures)
+          ? {}
+          : await readMxlMetadata(mxl);
         const title = (tsvMeta.workTitle || tsvMeta.piece || xmlMeta.workTitle || titleFromFilename(fullPath))
           .replace(/\s+/g, ' ').trim().slice(0, 350);
         const movementTitle = (tsvMeta.movementTitle || xmlMeta.movementTitle || '').slice(0, 350);
         const resolvedComposer = (tsvMeta.composer || xmlMeta.composer || composer).slice(0, 350);
         const resolvedArranger = (tsvMeta.arranger || xmlMeta.arranger || '').slice(0, 350);
         const year = (tsvMeta.composed_start || tsvMeta.year || '').slice(0, 40);
-        const instr = [tsvMeta.staff_1_instrument, tsvMeta.staff_2_instrument].filter(Boolean).join('; ')
+        const instr = tsvMeta.instruments
+          || [tsvMeta.staff_1_instrument, tsvMeta.staff_2_instrument].filter(Boolean).join('; ')
           || xmlMeta.instruments
           || instruments;
-        const musicalKey = keyFromSignature(tsvMeta.KeySig) || xmlMeta.musicalKey || '';
-        const timeSig = timeSigFromRaw(tsvMeta.TimeSig) || xmlMeta.timeSig || '';
+        const musicalKey = tsvMeta.musical_key || keyFromSignature(tsvMeta.KeySig) || xmlMeta.musicalKey || '';
+        const timeSig = tsvMeta.time_signatures || timeSigFromRaw(tsvMeta.TimeSig) || xmlMeta.timeSig || '';
         const workNumber = (tsvMeta.workNumber || xmlMeta.workNumber || '').slice(0, 100);
+        const opus = (tsvMeta.opus || '').slice(0, 100);
+        const resolvedEra = (tsvMeta.era || era || '').slice(0, 100);
         const id = createHash('sha256').update(`${source}/${relPath}`).digest('hex').slice(0, 32);
         const indexed = indexMusic({
           id,
@@ -253,9 +281,9 @@ export async function importCleanCorpus(client, {
           instruments: instr.slice(0, 350),
           year,
           musical_key: musicalKey,
-          opus: '',
+          opus,
           work_number: workNumber,
-          era: era.slice(0, 100),
+          era: resolvedEra,
           time_signatures: timeSig,
           license_conflict: 'false',
           source,

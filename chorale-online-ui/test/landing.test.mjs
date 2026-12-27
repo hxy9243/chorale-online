@@ -9,8 +9,8 @@ import { MAX_EXPANDED_SCORES, initLanding, visibleCollectionPieces } from '../pu
 import { extractThumbnailAbc, thumbnailUrlFor } from '../public/score-thumbnail.mjs';
 
 test('editorial collections reference real reviewed editions and unique playable archive selections', () => {
-  assert.deepEqual(collections.map(({ id }) => id), ['bach', 'schubert', 'mozart', 'beethoven', 'debussy']);
-  assert.deepEqual(collections.map(({ pieces }) => pieces.length), [8, 8, 5, 7, 6]);
+  assert.deepEqual(collections.map(({ id }) => id), ['bach', 'chopin', 'schubert', 'mozart', 'beethoven', 'debussy']);
+  assert.deepEqual(collections.map(({ pieces }) => pieces.length), [10, 8, 8, 8, 10, 8]);
   const seenScores = new Set();
   const seenArchive = new Set();
   for (const { composer, pieces } of collections) {
@@ -131,8 +131,8 @@ test('clicking an edition card expands inline with aria-expanded and thumbnails 
     assert.equal(card.getAttribute('aria-expanded'), 'true');
     assert.equal(panel.hidden, false);
     const rows = panel.querySelectorAll('.discover-score-row');
-    assert.equal(rows.length, 8);
-    assert.equal(panel.querySelectorAll('.score-thumb').length, 8);
+    assert.equal(rows.length, 10);
+    assert.equal(panel.querySelectorAll('.score-thumb').length, 10);
     assert.equal(dom.window.location.pathname, '/');
 
     // Clicking again collapses inline.
