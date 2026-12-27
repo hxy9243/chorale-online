@@ -48,6 +48,18 @@ function ensureAbcHeaders(rawAbc, meta = {}) {
   return abc;
 }
 
+// The score converters read the browser DOM from window during synchronous calls.
+export function withXmlWindow(window, convert) {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  try {
+    Object.defineProperty(globalThis, 'window', { value: window, configurable: true });
+    return convert();
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else delete globalThis.window;
+  }
+}
+
 export async function musicXmlToAbc(buffer, meta = {}) {
   const xmlContent = await extractMusicXmlString(buffer);
   new SaxesParser({ xmlns: true }).write(xmlContent).close();
@@ -55,17 +67,9 @@ export async function musicXmlToAbc(buffer, meta = {}) {
   if (!['score-partwise', 'score-timewise'].includes(root?.localName)) {
     throw new Error('Expected a MusicXML score document.');
   }
-  // @educandu/abc-tools expects window.DOMParser synchronously.
-  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  try {
-    Object.defineProperty(globalThis, 'window', { value: { DOMParser }, configurable: true });
-    const converted = convertMusicXmlToAbc(xmlContent);
-    if (typeof converted.result !== 'string' || !converted.result.trim()) {
-      throw new Error('MusicXML conversion did not produce ABC notation.');
-    }
-    return ensureAbcHeaders(converted.result, meta);
-  } finally {
-    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
-    else delete globalThis.window;
+  const converted = withXmlWindow({ DOMParser }, () => convertMusicXmlToAbc(xmlContent));
+  if (typeof converted.result !== 'string' || !converted.result.trim()) {
+    throw new Error('MusicXML conversion did not produce ABC notation.');
   }
+  return ensureAbcHeaders(converted.result, meta);
 }

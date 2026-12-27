@@ -1,10 +1,10 @@
-import { abc2xml } from './vendor/abc-utils.mjs';
+import { exportToMusicXml } from './vendor/chorale-score.mjs';
 
-export function exportMusicXml(abc, title, provenance, Parser = DOMParser, Serializer = XMLSerializer) {
-  const { xml } = abc2xml(abc, { fallbackTitle: title ?? 'Score' });
-  const parsed = new Parser().parseFromString(xml, 'application/xml');
+export function exportMusicXml(abc, title, provenance) {
+  const xml = exportToMusicXml({ abcSource: abc, fallbackTitle: title ?? 'Score' });
+  const parsed = new window.DOMParser().parseFromString(xml, 'application/xml');
   const root = parsed.documentElement;
-  if (root?.localName !== 'score-partwise' || !root.getElementsByTagName('pitch').length) {
+  if (root?.localName !== 'score-partwise' || !root.querySelector('note pitch')) {
     throw new Error('The ABC notation could not be converted to a MusicXML score.');
   }
   if (provenance) {
@@ -23,5 +23,5 @@ export function exportMusicXml(abc, title, provenance, Parser = DOMParser, Seria
       identification.insertBefore(source, following ?? null);
     }
   }
-  return new Serializer().serializeToString(parsed);
+  return new window.XMLSerializer().serializeToString(parsed);
 }

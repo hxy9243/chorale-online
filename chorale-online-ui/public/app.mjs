@@ -1,15 +1,28 @@
-import { Player, lastIndexAt, scoreTimeline, timeLabel } from './music.mjs';
+import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from './music.mjs';
 import { exportMusicXml } from './musicxml.mjs';
-import { WaterfallCanvasRenderer } from './vendor/waterfallCanvasRenderer.mjs';
+import {
+  computeScoreMeasureMapping,
+  extractMusicXml, generateScorePdfHtml, hideSyntheticTupletRests,
+  parseMusicXmlForImport, prepareAbcForEngraving, printScoreHtml, WaterfallCanvasRenderer,
+  updateAbcHeaderMetadata,
+} from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
 import { getResource } from './preview.mjs';
 import { searchCatalog } from './catalog.mjs';
 import { initLanding } from './landing.mjs';
+import { initStudio } from './studio.mjs';
+import { contextPoint, createStudioContextMenu, isContextKey } from './studio-menu.mjs';
+import { createPlaybackFollow } from './vendor/chorale-workspace/workspace.mjs';
+import {
+  createMeasureHighlights, installMeasureHitAreas, resolveClickedMeasure,
+  resolveMeasureFromClientXY, updateMeasureHitAreaSelection,
+} from './score-highlight.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
 import { archiveSource, editionSource, notationSource, sourceUrl } from './score-source.mjs';
 import {
-  bookmarkedScores, findArchiveRecord, findDraft, migrateTabDrafts, newDraft,
-  removeArchiveRecord, saveArchiveRecord, saveDraft, savedArchiveRecords, savedDrafts, setBookmarked,
+  bookmarkedScores, bookmarkedScoreTimes, findArchiveRecord, findDraft, mergeLibraryItems, migrateTabDrafts,
+  moveLibraryOrder, newDraft, removeArchiveRecord, saveArchiveRecord, saveDraft,
+  saveLibraryOrder, savedArchiveRecords, savedDrafts, savedLibraryOrder, setBookmarked,
 } from './user-library.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +54,14 @@ const iconPaths = {
   library: '<path d="M4 4h5v16H4zm7 0h4v16h-4zm5 1 3-1 4 15-3 1z"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  sidebar: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M9 4v16m7-11-3 3 3 3"/>',
+  analysis: '<path d="M9 4H6a2 2 0 0 0-2 2v3m11-5h3a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h3m11-5v3a2 2 0 0 1-2 2h-3m0-5 3 3"/><circle cx="12" cy="12" r="3.5"/>',
+  history: '<path d="M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-4v5l3 2"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="m10 3-.6 2.5-2 .9L5 5.5l-2 3 1.8 1.9v2.4L3 14.7l2 3 2.4-.8 2 .9L10 21h4l.6-3.2 2-.9 2.4.8 2-3-1.8-1.9v-2.4L21 8.5l-2-3-2.4.9-2-.9L14 3z"/>',
+  home: '<path d="m3 11 9-8 9 8M5 10v10h14V10m-9 10v-6h4v6"/>',
+  undo: '<path d="m9 5-5 5 5 5m-5-5h10a4 4 0 0 1 0 8h-3"/>',
+  redo: '<path d="m15 5 5 5-5 5m5-5H10a4 4 0 0 0 0 8h3"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
 };
 function setIcon(node, key) {
   node.querySelector(':scope > svg.icon')?.remove();
@@ -66,25 +87,48 @@ const studioPlaceholder = { title: 'Studio', composer: '', collection: 'ABC work
 const state = {
   mode: 'library', source: 'curated', tab: 'annotations', studioTab: 'editor', view: 'sheet',
   archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
-  entry: null, studioOrigin: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
-  currentEvent: -1, currentMeasure: -1, activeNotes: [],
-  rate: 1, muted: false,
+  entry: null, studioOrigin: null, studioOriginalAbc: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
+  currentEvent: -1, currentMeasure: -1, activeNotes: [], systems: new Map(), loop: null,
+  rate: 1, muted: false, studioVolume: .8,
 };
 let audio;
 let player;
 let waterfall;
+let renderHighlights;
+let cleanupSheetClicks;
+let hitAreaJustHandled = false;
+let hitAreasInstalled = false;
+let currentLibraryOrder = [];
 let playToken = 0;
 let renderToken = 0;
 let archiveToken = 0;
 let locationToken = 0;
 let pendingSearch, pendingDraft, toastTimer, recording;
+let fileImportToken = 0;
+const maxAbcLength = 250_000;
+const engravingOptions = { preserveInlineTempo: true };
 const notation = $('notation');
+const sheetFollow = createPlaybackFollow($('sheetViewport'), () => state.mode === 'studio' && Boolean(player?.running));
+const openContextMenu = createStudioContextMenu($('studioContextMenu'));
 const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
 const showDiscovery = initLanding(siteUrl, (params) => {
   writeLocation('search', { params });
   openLocation();
 });
+const studio = initStudio({
+  $, h, seekMeasure: jumpMeasure, updateFrame, maxAbcLength, openContextMenu,
+  setAbc(source) {
+    $('abcEditor').value = source;
+    storeDraft();
+    clearTimeout(pendingDraft);
+    drawDraft();
+  },
+});
+const starterAbc = [
+  'X:1', 'T:Untitled score', 'M:4/4', 'L:1/4', 'Q:1/4=120', '%%score { RH LH }',
+  'V:RH clef=treble', 'V:LH clef=bass', 'K:C', '[V:RH] z4 |]', '[V:LH] z4 |]', '',
+].join('\n');
 
 function draftRoute(draft) {
   if (draft.score) return { score: draft.score };
@@ -238,10 +282,12 @@ function draftTitle(abc) {
   return abc.match(/^T:[ \t]*(.+)$/m)?.[1]?.trim();
 }
 
-function libraryLink(title, detail, href, icon, current = false) {
-  const row = h('li');
+function libraryLink(key, title, detail, href, icon, current, actions) {
+  const row = h('li', 'score-library-item');
+  row.dataset.libraryKey = key;
   const link = h('a', 'result' + (current ? ' selected' : ''));
   link.href = href;
+  link.draggable = false;
   if (current) link.setAttribute('aria-current', 'page');
   const tile = h('span', 'tile');
   setIcon(tile, icon);
@@ -250,27 +296,209 @@ function libraryLink(title, detail, href, icon, current = false) {
   if (detail) copy.append(h('small', '', detail));
   link.append(tile, copy);
   row.append(link);
+  link.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const nextUrl = new URL(href, location.href);
+    if (nextUrl.origin !== location.origin) return;
+    event.preventDefault();
+    if (nextUrl.href === location.href) return;
+    try { history.pushState({}, '', nextUrl); }
+    catch { /* Some local previews restrict URL updates. */ }
+    openLocation();
+  });
+  function openFileMenu(event) {
+    event.preventDefault();
+    openContextMenu({
+      ...contextPoint(event, link), from: link, title,
+      actions: [{ label: 'Open', run: () => link.click() }, ...actions],
+    });
+  }
+  link.addEventListener('contextmenu', openFileMenu);
+  link.addEventListener('keydown', (event) => {
+    if (isContextKey(event)) { openFileMenu(event); return; }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if ($('studioFileSearch').value.trim()) return;
+    const index = currentLibraryOrder.indexOf(key);
+    const nextIndex = event.key === 'ArrowUp' ? index - 1 : index + 1;
+    if (index === -1 || nextIndex < 0 || nextIndex >= currentLibraryOrder.length) return;
+    event.preventDefault();
+    const targetKey = currentLibraryOrder[nextIndex];
+    const placement = event.key === 'ArrowUp' ? 'before' : 'after';
+    if (saveLibraryOrder(moveLibraryOrder(currentLibraryOrder, key, targetKey, placement))) {
+      updatePersonalLibrary();
+      $('scoreLibraryList').querySelector(`[data-library-key="${CSS.escape(key)}"] a`)?.focus({ preventScroll: true });
+    } else {
+      toast('Browser storage is unavailable.');
+    }
+  });
   return row;
 }
 
+function attachLibraryDrag(list) {
+  let dragState = null;
+
+  function clearDropIndicators() {
+    list.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  }
+
+  function finishDrag(commit) {
+    if (!dragState) return;
+    const { sourceKey, sourceRow, targetKey, placement, suppressClick, moved } = dragState;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('blur', onCancel);
+    window.removeEventListener('keydown', onEscape);
+    sourceRow.classList.remove('is-dragging');
+    document.body.classList.remove('is-reordering-scores');
+    clearDropIndicators();
+    dragState = null;
+    if (moved) {
+      const link = sourceRow.querySelector('a');
+      link?.addEventListener('click', suppressClick, { capture: true, once: true });
+      setTimeout(() => link?.removeEventListener('click', suppressClick, { capture: true }), 0);
+    }
+    if (commit && moved && targetKey && targetKey !== sourceKey) {
+      if (saveLibraryOrder(moveLibraryOrder(currentLibraryOrder, sourceKey, targetKey, placement))) {
+        updatePersonalLibrary();
+      } else {
+        toast('Browser storage is unavailable.');
+      }
+    }
+  }
+
+  function onMove(event) {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    if (!dragState.moved) {
+      if (Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) < 5) return;
+      dragState.moved = true;
+      dragState.sourceRow.classList.add('is-dragging');
+      document.body.classList.add('is-reordering-scores');
+    }
+    clearDropIndicators();
+    const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest('.score-library-item');
+    if (!hit || hit === dragState.sourceRow || !list.contains(hit)) {
+      dragState.targetKey = null;
+      return;
+    }
+    const rect = hit.getBoundingClientRect();
+    const placement = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    hit.classList.add(placement === 'before' ? 'drop-before' : 'drop-after');
+    dragState.targetKey = hit.dataset.libraryKey;
+    dragState.placement = placement;
+  }
+
+  function onUp(event) {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    finishDrag(true);
+  }
+
+  function onCancel(event) {
+    if (!dragState || (event?.pointerId !== undefined && event.pointerId !== dragState.pointerId)) return;
+    finishDrag(false);
+  }
+
+  function onEscape(event) {
+    if (event.key === 'Escape') finishDrag(false);
+  }
+
+  list.addEventListener('pointerdown', (event) => {
+    if (dragState) finishDrag(false);
+    if (event.button !== 0 || $('studioFileSearch').value.trim()) return;
+    const row = event.target.closest('.score-library-item');
+    if (!row || !list.contains(row) || currentLibraryOrder.length < 2) return;
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      sourceKey: row.dataset.libraryKey,
+      sourceRow: row,
+      targetKey: null,
+      placement: 'before',
+      moved: false,
+      suppressClick(clickEvent) {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+      },
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
+    window.addEventListener('keydown', onEscape);
+  });
+}
+
+attachLibraryDrag($('scoreLibraryList'));
+
 function updatePersonalLibrary() {
-  const bookmarks = new Set(bookmarkedScores());
-  const scores = catalog.filter((score) => bookmarks.has(score.id)).map((score) => libraryLink(
-    score.title, labelFor(score), siteUrl('studio', { score: score.id }), 'bookmark',
-    state.mode === 'studio' && !state.archiveDetail && state.studioOrigin?.id === score.id,
-  ));
-  if (!scores.length) scores.push(h('li', 'result-empty', 'Bookmark a catalog score to save it here.'));
-  $('bookmarkedScores').replaceChildren(...scores);
-  const archives = savedArchiveRecords().map((record) => libraryLink(
-    record.title, labelFor(record) || 'Catalog record', siteUrl('studio', { archive: record.id }), 'library',
-    state.mode === 'studio' && (state.archiveDetail?.id === record.id || state.studioDraft?.archive === record.id),
-  ));
-  $('savedArchivesSection').hidden = !archives.length;
-  $('savedArchives').replaceChildren(...archives);
-  const drafts = savedDrafts().map((draft) => libraryLink(draftTitle(draft.abc) || draft.name || 'Untitled draft',
-    null, siteUrl('studio', draftRoute(draft)), 'code', !state.archiveDetail && draft.id === state.studioDraft?.id));
-  if (!drafts.length) drafts.push(h('li', 'result-empty', 'Edited and imported ABC drafts appear here.'));
-  $('savedDrafts').replaceChildren(...drafts);
+  const bookmarkTimes = bookmarkedScoreTimes();
+  const bookmarks = catalog.filter((score) => bookmarkTimes.has(score.id));
+  const archives = savedArchiveRecords();
+  const archiveIds = new Set(archives.map((record) => record.id));
+  const merged = mergeLibraryItems({
+    drafts: savedDrafts(),
+    bookmarks,
+    archives,
+    bookmarkTimes,
+    order: savedLibraryOrder(),
+  });
+  currentLibraryOrder = merged.map((item) => item.key);
+  const rows = merged.map((item) => {
+    if (item.kind === 'draft') {
+      const draft = item.data;
+      const title = draftTitle(draft.abc) || draft.name || 'Untitled draft';
+      const detail = draft.score ? 'Catalog score' : draft.archive ? 'Archive score' : 'ABC draft';
+      const actions = [
+        { label: 'Duplicate', run: () => {
+          const latest = findDraft(draft.id) ?? draft;
+          const name = title + ' copy';
+          const abc = latest.abc.trim() ? updateAbcHeaderMetadata(latest.abc, { title: name }) : latest.abc;
+          editDraft({ ...newDraft({ name }), abc });
+        } },
+        { label: 'Download ABC', run: () => {
+          const latest = findDraft(draft.id) ?? draft;
+          saveFile(latest.abc, 'text/plain;charset=utf-8', 'abc', title);
+        } },
+      ];
+      if (draft.score && bookmarkTimes.has(draft.score)) {
+        actions.push({ label: 'Remove bookmark', run: () => {
+          if (setBookmarked(draft.score, false)) updatePersonalLibrary();
+          else toast('Browser storage is unavailable.');
+        } });
+      }
+      if (draft.archive && archiveIds.has(draft.archive)) {
+        actions.push({ label: 'Remove from library', run: () => {
+          if (removeArchiveRecord(draft.archive)) updatePersonalLibrary();
+          else toast('Browser storage is unavailable.');
+        } });
+      }
+      return libraryLink(item.key, title, detail, siteUrl('studio', draftRoute(draft)), 'code',
+        !state.archiveDetail && draft.id === state.studioDraft?.id, actions);
+    }
+    if (item.kind === 'bookmark') {
+      const score = item.data;
+      return libraryLink(item.key, score.title, labelFor(score) || 'Bookmarked score',
+        siteUrl('studio', { score: score.id }), 'bookmark',
+        state.mode === 'studio' && !state.archiveDetail && state.studioOrigin?.id === score.id,
+        [{ label: 'Remove bookmark', run: () => {
+          if (setBookmarked(score.id, false)) updatePersonalLibrary();
+          else toast('Browser storage is unavailable.');
+        } }]);
+    }
+    const record = item.data;
+    return libraryLink(item.key, record.title, labelFor(record) || 'Saved archive',
+      siteUrl('studio', { archive: record.id }), 'library',
+      state.mode === 'studio' && (state.archiveDetail?.id === record.id || state.studioDraft?.archive === record.id),
+      [{ label: 'Remove from library', run: () => {
+        if (removeArchiveRecord(record.id)) updatePersonalLibrary();
+        else toast('Browser storage is unavailable.');
+      } }]);
+  });
+  if (!rows.length) rows.push(h('li', 'result-empty', 'Import, edit, or bookmark a score to see it here.'));
+  $('scoreLibraryList').replaceChildren(...rows);
+  studio.filterFiles();
 }
 
 function updateBookmark() {
@@ -373,6 +601,7 @@ function currentWork() {
 }
 
 function setStudioTab(tab) {
+  if (!$('studioEditorTab') || !$('studioAboutTab') || !$('studioAbout')) return;
   const editor = tab === 'editor' && !state.archiveDetail;
   if (!state.archiveDetail) state.studioTab = tab;
   $('studioEditorTab').disabled = Boolean(state.archiveDetail);
@@ -386,10 +615,11 @@ function setStudioTab(tab) {
 }
 
 function renderStudioSource() {
+  const body = $('studioSourceFields');
+  if (!body) return;
   const record = state.archiveDetail;
   const draft = state.studioDraft;
   const source = record ? archiveSource(record) : draft?.provenance;
-  const body = $('studioSourceFields');
   body.replaceChildren();
   $('studioSourceEmpty').hidden = Boolean(source && Object.keys(source).length);
   for (const [label, value, href] of [
@@ -420,38 +650,46 @@ function renderStudioSource() {
 
 function setMode(mode) {
   state.mode = mode;
-  const studio = mode === 'studio';
-  const workspace = studio || mode === 'library';
+  const isStudio = mode === 'studio';
+  const workspace = isStudio || mode === 'library';
   $('landing').hidden = mode !== 'landing' && mode !== 'search';
   $('collectionsPage').hidden = mode !== 'collections';
   document.body.classList.toggle('discovery', ['landing', 'search', 'collections'].includes(mode));
   $('about').hidden = mode !== 'about';
   $('workspace').hidden = !workspace;
   $('dock').hidden = !workspace;
-  $('headerImport').hidden = !workspace;
+  $('headerImport').hidden = mode !== 'library';
   document.body.classList.remove('catalog-open');
   for (const link of document.querySelectorAll('.modes [data-page]')) {
     if (link.dataset.page === (mode === 'search' ? 'landing' : mode)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  $('railTitle').textContent = studio ? 'My library' : 'Score library';
-  $('openCatalog').setAttribute('aria-label', studio ? 'Open my library' : 'Open score library');
-  $('mobileLibraryLabel').hidden = !studio;
-  $('personalLibrary').hidden = !studio;
-  $('catalogControls').hidden = studio;
-  $('results').hidden = studio;
-  if (studio) {
+  $('railTitle').textContent = 'Score library';
+  $('openCatalog').setAttribute('aria-label', 'Open score library');
+  $('personalLibrary').hidden = !isStudio;
+  $('catalogControls').hidden = isStudio;
+  $('results').hidden = isStudio;
+  if (isStudio) {
     $('pagination').hidden = true;
     $('archiveAttribution').hidden = true;
   }
-  $('studyPanel').hidden = studio;
-  $('studioPanel').hidden = !studio;
-  if (studio) setStudioTab(state.studioTab);
-  $('scoreEdit').hidden = studio;
+  $('studyPanel').hidden = isStudio;
+  $('scoreEdit').hidden = isStudio;
   $('archiveDetail').hidden = true;
   $('scoreToolbar').hidden = false;
   $('stage').hidden = false;
-  document.body.classList.toggle('studio', studio);
+  document.body.classList.toggle('studio', isStudio);
+  $('rightSidebar').hidden = isStudio;
+  $('restart').setAttribute('aria-label', isStudio ? 'Stop' : 'Start over');
+  setIcon($('restart'), isStudio ? 'stop' : 'restart');
+  player?.setVolume(isStudio ? state.studioVolume : 1);
+  studio.activate(isStudio);
+  studio.selectArchive(isStudio && Boolean(state.archiveDetail));
+  if (!isStudio) {
+    $('editorPanel').hidden = true;
+    $('sheetPane').style.order = '';
+    $('waterfallPane').style.order = '';
+  }
   updateBookmark();
 }
 function mainHeading(work) {
@@ -502,7 +740,12 @@ function context() {
     return;
   }
   node.append(h('p', 'context-meta', work.annotations.length + ' notes · ' + work.scope));
-  for (const note of work.annotations) {
+  renderNotes(node, work.annotations);
+  markAnnotations(currentMeasure());
+}
+
+function renderNotes(node, notes) {
+  for (const note of notes) {
     const button = h('button', 'note-card');
     button.dataset.from = note.from;
     button.dataset.to = note.to;
@@ -512,7 +755,16 @@ function context() {
     button.addEventListener('click', () => jumpMeasure(note.from));
     node.append(button);
   }
-  markAnnotations(currentMeasure());
+}
+
+function syncStudioNotes() {
+  const margin = $('studioAnnotations');
+  const notes = state.sourceAbc === state.studioOriginalAbc ? state.studioOrigin?.annotations ?? [] : [];
+  margin.replaceChildren();
+  margin.hidden = !notes.length;
+  if (!notes.length) return;
+  renderNotes(margin, notes);
+  markAnnotations(player?.running || state.position > 0 ? currentMeasure() : 0);
 }
 
 function renderArchiveDetail(item, inStudio = false) {
@@ -572,10 +824,12 @@ function openStudioArchive(item) {
   resetScore();
   state.studioDraft = null;
   state.studioOrigin = null;
+  state.studioOriginalAbc = null;
   state.archiveDetail = item;
   setMode('studio');
   $('headerImport').hidden = true;
   $('archiveAttribution').hidden = state.archive?.source !== 'pdmx';
+  studio.setScore({ title: item.title, source: '' });
   renderArchiveDetail(item, true);
   renderStudioSource();
   updatePersonalLibrary();
@@ -624,7 +878,7 @@ async function selectScore(work, updateUrl = false) {
     if (token === renderToken) notation.replaceChildren(h('p', '', error.message));
   }
 }
-function openStudio(draft, origin = null, record = findArchiveRecord(draft.archive)) {
+function openStudio(draft, origin = null, record = findArchiveRecord(draft.archive), trackDraft = true) {
   renderToken++;
   clearTimeout(pendingDraft);
   const inferred = origin ? editionSource(origin)
@@ -636,65 +890,138 @@ function openStudio(draft, origin = null, record = findArchiveRecord(draft.archi
   }
   state.studioDraft = draft;
   state.studioOrigin = origin;
+  state.studioOriginalAbc = null;
   $('abcEditor').value = draft.abc;
   $('draftStorageStatus').hidden = true;
   state.archiveDetail = null;
   setMode('studio');
   setView('sheet');
+  if (trackDraft) studio.openDraft(draft);
+  if (origin) loadScore(origin.id).then((source) => {
+    if (state.mode !== 'studio' || state.studioDraft !== draft) return;
+    state.studioOriginalAbc = source;
+    syncStudioNotes();
+  }).catch(() => {});
   updatePersonalLibrary();
   renderStudioSource();
-  drawDraft();
+  return drawDraft();
 }
 
-function editDraft(draft, origin) {
-  openStudio(draft, origin);
-  setStudioTab('editor');
+function editDraft(draft, origin, { requirePlayable = false } = {}) {
+  const previousDraft = state.studioDraft;
+  const previousOrigin = state.studioOrigin;
+  const previousArchive = state.archiveDetail;
+  if (!openStudio(draft, origin, findArchiveRecord(draft.archive), false) && requirePlayable) {
+    if (previousArchive) openStudioArchive(previousArchive);
+    else openStudio(previousDraft ?? newDraft(), previousOrigin);
+    throw new Error('Could not engrave the converted score.');
+  }
+  studio.openDraft(draft);
   const saved = storeDraft(false);
   writeLocation('studio', saved || origin ? draftRoute(draft) : {});
-  $('abcEditor').focus({ preventScroll: true });
 }
 
 function resetScore() {
   playToken++;
   if (player) player.load({ notes: [], duration: 0 });
+  cleanupSheetClicks?.();
+  cleanupSheetClicks = undefined;
+  hitAreaJustHandled = false;
+  hitAreasInstalled = false;
   state.sourceAbc = '';
   state.position = 0;
   state.timeline = null;
   state.currentEvent = -1;
   state.currentMeasure = -1;
   state.activeNotes = [];
+  state.systems.clear();
+  renderHighlights = null;
+  state.loop = null;
+  sheetFollow.reset();
   waterfall = null;
   updateTransport();
+  studio.renderPosition(0, 0, 0, 0);
 }
+function isSingleAbcScore(source) {
+  return source.length <= maxAbcLength && source.trimStart().match(/^X:/gm)?.length === 1 && /^K:/m.test(source);
+}
+
 function drawScore(raw) {
   resetScore();
   state.sourceAbc = raw;
-  const headers = raw.trimStart().match(/^X:/gm) ?? [];
   if (!raw.trim()) {
     notation.replaceChildren(h('p', '', 'Paste or open an ABC score to see its notation here.'));
     return false;
   }
-  if (raw.length > 250_000 || headers.length !== 1 || !/^K:/m.test(raw)) {
+  if (!isSingleAbcScore(raw)) {
     notation.replaceChildren(h('p', '', 'Use one ABC tune with X: and K: headers (up to 250,000 characters).'));
     return false;
   }
+  let measureMapping;
+  const resetHitFlag = () => { hitAreaJustHandled = false; };
+  const handleFallbackClick = (event) => {
+    if (hitAreaJustHandled) return;
+    const measure = resolveMeasureFromClientXY(notation, event.clientX, event.clientY);
+    if (measure !== null) focusMeasure(measure);
+  };
+  notation.addEventListener('mousedown', resetHitFlag, true);
+  notation.addEventListener('click', resetHitFlag, true);
+  notation.addEventListener('click', handleFallbackClick, false);
+  cleanupSheetClicks = () => {
+    notation.removeEventListener('mousedown', resetHitFlag, true);
+    notation.removeEventListener('click', resetHitFlag, true);
+    notation.removeEventListener('click', handleFallbackClick, false);
+  };
   // Preserve original headers for file export while excluding study notes from engraving.
   const display = raw.trimStart().replace(/^[NO]:[^\n]*\n/gm, '');
-  const [tune] = window.ABCJS.renderAbc(notation, display, {
+  // Studio puts score metadata on the paper above the engraving.
+  const studioDisplay = state.mode === 'studio' ? display.replace(/^[TC]:[^\n]*(?:\n|$)/gm, '') : display;
+  const tunes = window.ABCJS.renderAbc(notation, prepareAbcForEngraving(studioDisplay, engravingOptions), {
     add_classes: true, oneSvgPerLine: true, responsive: 'resize',
     staffwidth: 690, foregroundColor: '#1e1d1a',
     paddingtop: 0, paddingbottom: 4, paddingleft: 2, paddingright: 3,
-    clickListener(element) {
-      const timing = state.timeline?.events.find((event) => event.startChar === element.startChar
-        || event.startCharArray?.includes(element.startChar));
-      if (timing) seekTo(timing.time);
+    clickListener(element, _tuneNumber, classes, analysis) {
+      if (hitAreaJustHandled) return;
+      const timing = state.timeline?.events.find((event) => event.startChar === element?.startChar
+        || event.startCharArray?.includes(element?.startChar));
+      if (timing) {
+        const playbackMeasure = (timing.measureNumber ?? 0) + 1;
+        const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
+        seekTo(timing.time);
+        if (state.mode === 'studio') {
+          const offset = measureMapping?.firstMeasureNumber ?? 1;
+          const displayMeasure = measure ?? playbackMeasure - 1 + offset;
+          studio.selectMeasure(displayMeasure - offset + 1, state.loop?.measure === playbackMeasure);
+        }
+        if (measure !== null) updateMeasureHitAreaSelection(notation, measure);
+        return;
+      }
+      const measure = resolveClickedMeasure(element, classes, analysis, measureMapping);
+      if (measure !== null) focusMeasure(measure);
     },
   });
+  const [tune] = tunes;
   if (!tune) return false;
+  hideSyntheticTupletRests(studioDisplay, tunes, { ...engravingOptions, engraving: true });
   const timeline = scoreTimeline(tune);
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
-    notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
+    if (state.mode !== 'studio') notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
     return false;
+  }
+  timeline.lastMeasure = timeline.events.reduce((last, event) => Math.max(last, (event.measureNumber ?? 0) + 1), 1);
+  try { measureMapping = computeScoreMeasureMapping(tune); }
+  catch { /* Playback can still highlight the rendered bar directly. */ }
+  timeline.measureMapping = measureMapping;
+  renderHighlights = createMeasureHighlights(notation, measureMapping);
+  hitAreasInstalled = installMeasureHitAreas(notation, measureMapping, (measure, barIndex) => {
+    hitAreaJustHandled = true;
+    focusMeasure(measure, barIndex);
+  });
+  for (const event of timeline.events) {
+    const svg = eventSvg(event);
+    if (!svg || !Number.isFinite(event.left)) continue;
+    if (!state.systems.has(svg)) state.systems.set(svg, []);
+    state.systems.get(svg).push(event);
   }
   state.timeline = timeline;
   player?.load(timeline);
@@ -708,28 +1035,34 @@ function drawDraft() {
   let valid = false;
   try {
     valid = drawScore($('abcEditor').value);
-    node.textContent = valid ? 'Preview updated' : ($('abcEditor').value.trim() ? 'Check the ABC headers and notes.' : 'Draft stays in this tab.');
+    node.textContent = valid ? '✓ Valid' : ($('abcEditor').value.trim() ? 'Playback pending' : '');
   } catch {
     resetScore();
     notation.replaceChildren(h('p', '', 'Unable to read this ABC draft.'));
     node.textContent = 'Unable to read this ABC draft.';
   }
   node.classList.toggle('error', !valid && Boolean($('abcEditor').value.trim()));
-  mainHeading(currentWork());
+  const work = currentWork();
+  mainHeading(work);
+  studio.setScore({ ...work, source: $('abcEditor').value, editionUrl: state.studioOrigin?.source });
+  syncStudioNotes();
+  $('studioStatus').textContent = !$('draftStorageStatus').hidden ? 'Save failed' : valid ? 'Music ready' : 'Music pending';
+  $('studioStatus').classList.toggle('is-ready', valid && $('draftStorageStatus').hidden);
   $('convertXml').disabled = !valid;
+  return valid;
 }
 function setView(view) {
   state.view = view;
   pressed('sheetView', view === 'sheet');
   pressed('pianoView', view === 'piano');
-  $('paper').hidden = view !== 'sheet';
-  $('pianoStage').hidden = view !== 'piano';
+  if (state.mode !== 'studio') {
+    $('sheetPane').hidden = view !== 'sheet';
+    $('waterfallPane').hidden = view !== 'piano';
+  }
   updateFrame();
 }
 function currentMeasure() {
-  if (!state.timeline) return 0;
-  const index = lastIndexAt(state.timeline.events, state.position + .001, (item) => item.time);
-  return (state.timeline.events[index]?.measureNumber ?? 0) + 1;
+  return state.timeline ? measureNumberAt(state.timeline, state.position) : 0;
 }
 function markAnnotations(measure) {
   document.querySelectorAll('.note-card').forEach((button) => {
@@ -739,77 +1072,205 @@ function markAnnotations(measure) {
     else button.removeAttribute('aria-current');
   });
 }
+function focusMeasure(measure, barIndex) {
+  const timeline = state.timeline;
+  if (!timeline) return;
+  const mapping = timeline.measureMapping;
+  const barIndexes = Number.isInteger(barIndex)
+    ? [barIndex]
+    : (mapping?.measureToBars?.get(measure) ?? []);
+  let entry = null;
+  for (const bar of barIndexes) {
+    entry = timeline.events.find((event) => event.elements?.flat()
+      .some((node) => node?.classList?.contains(`abcjs-mm${bar}`)));
+    if (entry) break;
+  }
+  if (!entry) {
+    const offset = mapping?.firstMeasureNumber ?? 1;
+    const playbackMeasure = measure - offset + 1;
+    entry = timeline.measures.find((event) => event.measureNumber + 1 === playbackMeasure)
+      ?? timeline.events.find((event) => event.measureNumber + 1 === playbackMeasure);
+  }
+  if (!entry) return;
+  const playbackMeasure = (entry.measureNumber ?? 0) + 1;
+  seekTo(entry.time);
+  if (state.mode === 'studio') {
+    const offset = mapping?.firstMeasureNumber ?? 1;
+    studio.selectMeasure(measure - offset + 1, state.loop?.measure === playbackMeasure);
+  }
+  updateMeasureHitAreaSelection(notation, measure);
+}
+
 function jumpMeasure(measure) {
   const entry = state.timeline?.measures.find((event) => event.measureNumber + 1 === measure)
     ?? state.timeline?.events.find((event) => event.measureNumber + 1 === measure);
   if (entry) seekTo(entry.time);
 }
-function paintScore(event, measure) {
-  notation.querySelectorAll('.score-cursor,.measure-selected').forEach((node) => node.remove());
+function eventSvg(event) {
+  return event?.elements?.flat().find((node) => node?.ownerSVGElement)?.ownerSVGElement;
+}
+
+function eventAtContextPoint(event) {
+  const hitArea = event.target.closest?.('.abcjs-measure-hit-area');
+  if (hitArea && state.timeline) {
+    const bar = Number(hitArea.dataset.bar);
+    if (Number.isInteger(bar)) {
+      const matched = state.timeline.events.find((item) => item.elements?.flat()
+        .some((node) => node?.classList?.contains(`abcjs-mm${bar}`)));
+      if (matched) return matched;
+    }
+  }
+  const svg = event.target.closest('svg');
+  const events = state.systems.get(svg);
+  if (!events?.length) return state.timeline?.events[state.currentEvent] ?? state.timeline?.events[0];
+  if (event.type !== 'contextmenu' || !event.clientX && !event.clientY) {
+    return events.find((item) => item.elements?.flat().some((node) => node?.contains(event.target))) ?? events[0];
+  }
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return events[0];
+  const { x } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  let closest = events[0];
+  for (const item of events) {
+    if (item.left <= x && (closest.left > x || item.left > closest.left)) closest = item;
+  }
+  return closest;
+}
+
+function openSheetMenu(event) {
+  if (state.mode !== 'studio') return;
+  flushDraft();
+  const timeline = state.timeline;
+  if (!timeline) return;
+  const hit = eventAtContextPoint(event);
+  if (!hit) return;
+  event.preventDefault();
+  const measure = (hit.measureNumber ?? 0) + 1;
+  const start = timeline.measures.find((item) => item.measureNumber === hit.measureNumber)?.time ?? hit.time;
+  if (!player?.running) seekTo(start);
+  const label = studio.selectMeasure(measure, state.loop?.measure === measure);
+  openContextMenu({
+    ...contextPoint(event, $('sheetViewport')), from: $('sheetViewport'), title: `Measure ${label}`,
+    actions: [
+      { label: 'Play selection', run: () => { if (state.timeline === timeline) playMeasure(measure, start); } },
+      { label: 'Loop selection', run: () => { if (state.timeline === timeline) playMeasure(measure, start, true); } },
+      { label: 'Edit in ABC', run: () => {
+        if (state.timeline !== timeline) return;
+        seekTo(start);
+        studio.openMeasure(measure);
+      } },
+    ],
+  });
+}
+
+function playMeasure(measure, start, looping = false) {
+  const end = state.timeline.measures.find((item) => item.time > start)?.time ?? state.timeline.duration;
+  player?.pause();
+  sheetFollow.reset();
+  state.loop = looping && end > start ? { start, end, measure } : null;
+  player?.setLoop(state.loop);
+  studio.selectMeasure(measure, !!state.loop);
+  seekTo(start);
+  togglePlayback();
+}
+
+function paintScore(event) {
+  notation.querySelectorAll('.score-cursor').forEach((node) => node.remove());
   for (const node of state.activeNotes) node.classList?.remove('score-active');
   state.activeNotes = event?.elements?.flat().filter(Boolean) ?? [];
-  const start = state.timeline?.measures.find((item) => item.measureNumber + 1 === measure && item.line === event?.line);
-  const end = state.timeline?.events.find((item) => item.measureNumber + 1 > measure && item.line === event?.line && item.time > state.position);
-  const svg = state.activeNotes.find((node) => node.ownerSVGElement)?.ownerSVGElement;
+  const fragments = renderHighlights?.(event);
+  const svg = eventSvg(event);
   if (!svg || event?.left == null) return;
-  const top = event.top ?? 20;
-  const height = event.height ?? 54;
-  if (start?.left != null) {
-    const overlay = document.createElementNS(svg.namespaceURI, 'rect');
-    overlay.setAttribute('class', 'measure-selected');
-    overlay.setAttribute('x', Math.max(0, start.left - 7));
-    overlay.setAttribute('y', Math.max(0, top - 5));
-    const edge = (svg.viewBox.baseVal.width || 690) - 4;
-    overlay.setAttribute('width', Math.max(8, (end?.left ?? edge) - start.left));
-    overlay.setAttribute('height', height + 10);
-    overlay.setAttribute('rx', 3);
-    svg.prepend(overlay);
-  }
   if (player?.running) {
+    const bounds = fragments?.find((fragment) => fragment.svg === svg)?.bounds;
+    const top = bounds?.y ?? event.top ?? 20;
+    const height = bounds?.height ?? event.height ?? 54;
     for (const node of state.activeNotes) node.classList?.add('score-active');
     const line = document.createElementNS(svg.namespaceURI, 'line');
     line.setAttribute('class', 'score-cursor');
-    for (const [key, value] of Object.entries({ x1: event.left - 4, x2: event.left - 4, y1: top - 4, y2: top + height + 3 })) {
+    for (const [key, value] of Object.entries({ x1: event.left - 4, x2: event.left - 4, y1: top, y2: top + height })) {
       line.setAttribute(key, value);
     }
     svg.append(line);
+    if (!$('sheetPane').hidden) sheetFollow.update(line, svg);
   }
 }
 function updateTransport() {
   const active = !!state.timeline;
-  for (const id of ['play','seek','restart','speed','mute','scoreDownload','scoreVideo','pianoView','scoreEdit','headerImport']) {
+  for (const id of ['play','seek','restart','speed','mute','scoreDownload','scoreVideo','pianoView','scoreEdit','headerImport','studioExport','studioVolume']) {
     $(id).disabled = !active;
   }
   $('seek').max = state.timeline?.duration || 1;
+  $('pianoCanvas').hidden = state.mode === 'studio' && !active;
+  $('studioEmptyWaterfall').hidden = state.mode !== 'studio' || active;
   $('duration').textContent = timeLabel(state.timeline?.duration);
   const playing = !!player?.running;
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
   setIcon($('play'), playing ? 'pause' : 'play');
 }
+
+function paintWaterfall() {
+  const inStudio = studio.isWaterfallVisible();
+  if (!waterfall || !(state.mode === 'library' && state.view === 'piano' || inStudio)) return;
+  const canvas = $('pianoCanvas');
+  const panel = $('pianoStage');
+  const scale = inStudio ? Math.min(devicePixelRatio, 2) : 1;
+  const width = inStudio ? panel.clientWidth : 1080;
+  const height = inStudio ? panel.clientHeight : 560;
+  if (width < 24 || height < 24) return;
+  const pixelsWide = Math.round(width * scale);
+  const pixelsHigh = Math.round(height * scale);
+  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  waterfall.render(context, state.position, {
+    x: 10, y: 8, width: width - 20, height: height - 16,
+  }, 'dark');
+}
+
+new ResizeObserver(paintWaterfall).observe($('pianoStage'));
+new ResizeObserver(() => {
+  if ($('sheetPane').hidden || !state.timeline) return;
+  if (!hitAreasInstalled) {
+    hitAreasInstalled = installMeasureHitAreas(notation, state.timeline.measureMapping, (measure, barIndex) => {
+      hitAreaJustHandled = true;
+      focusMeasure(measure, barIndex);
+    });
+  }
+  if (state.currentEvent >= 0) paintScore(state.timeline.events[state.currentEvent]);
+}).observe($('sheetViewport'));
+
 function updateFrame() {
   if (state.timeline && player) state.position = player.time;
   $('elapsed').textContent = timeLabel(state.position);
   $('seek').value = state.position;
-  if (!state.timeline) return;
+  if (!state.timeline) {
+    studio.renderPosition(0, 0, 0, 0);
+    return;
+  }
   const eventIndex = lastIndexAt(state.timeline.events, state.position + .001, (event) => event.time);
   const measure = currentMeasure();
+  if (!player?.running && state.wasPlaying) sheetFollow.reset();
+  studio.renderPosition(measure, state.timeline.lastMeasure, state.position, state.timeline.duration);
   if (measure !== state.currentMeasure) {
     state.currentMeasure = measure;
     markAnnotations(measure);
   }
   if (eventIndex !== state.currentEvent || state.wasPlaying !== !!player?.running) {
-    paintScore(state.timeline.events[eventIndex], measure);
+    paintScore(state.timeline.events[eventIndex]);
     state.currentEvent = eventIndex;
     state.wasPlaying = !!player?.running;
   }
-  if (state.view === 'piano' && waterfall) {
-    const canvas = $('pianoCanvas');
-    waterfall.render(canvas.getContext('2d'), state.position, {
-      x: 10, y: 8, width: canvas.width - 20, height: canvas.height - 16,
-    }, 'dark');
-  }
+  paintWaterfall();
 }
 function seekTo(time) {
+  if (state.loop && (time < state.loop.start || time >= state.loop.end)) {
+    state.loop = null;
+    player?.setLoop(null);
+    studio.selectMeasure(null);
+    updateMeasureHitAreaSelection(notation, null);
+  }
   state.position = Math.max(0, Math.min(time, state.timeline?.duration ?? 0));
   player?.seek(state.position);
   updateTransport();
@@ -836,7 +1297,9 @@ async function togglePlayback() {
       player.load(state.timeline);
       player.seek(state.position);
       player.setRate(state.rate);
+      player.setVolume(state.mode === 'studio' ? state.studioVolume : 1);
       player.mute(state.muted);
+      player.setLoop(state.loop);
     }
     await player.prepare();
     if (token !== playToken) return;
@@ -885,6 +1348,25 @@ async function download(format, status) {
   try {
     if (!state.timeline) throw new Error('Open a playable score or complete the ABC draft first.');
     const work = currentWork();
+    if (format === 'pdf') {
+      const hasStudyNotes = state.mode === 'library' || state.sourceAbc === state.studioOriginalAbc;
+      const annotations = (hasStudyNotes ? work?.annotations ?? [] : []).map((note, index) => ({
+        id: String(index),
+        kind: 'explanation',
+        span: { startMeasure: note.from, endMeasure: note.to },
+        label: note.label,
+        body: note.text,
+      }));
+      const html = generateScorePdfHtml({
+        abcSource: state.sourceAbc,
+        fallbackTitle: work?.title,
+        composer: work?.composer,
+        annotations,
+      });
+      if (!printScoreHtml(html)) throw new Error('Could not open the print dialog.');
+      status.textContent = 'Choose Save as PDF in the print dialog.';
+      return;
+    }
     const extension = format === 'abc' ? 'abc' : 'musicxml';
     if (downloadApi && state.mode === 'library') {
       const response = await getResource(`/api/download/${encodeURIComponent(work.id)}.${extension}`);
@@ -910,7 +1392,7 @@ function showImport() {
 function showVideo() {
   flushDraft();
   if (!state.timeline) return;
-  $('videoView').value = state.view;
+  $('videoView').value = studio.isWaterfallVisible() && $('sheetPane').hidden ? 'piano' : state.view;
   $('videoStatus').textContent = recordingType() ? '' : 'WebM recording is unavailable in this browser.';
   $('videoStatus').classList.remove('error');
   $('videoProgress').hidden = true;
@@ -984,16 +1466,15 @@ $('bookmarkScore').addEventListener('click', () => {
 $('scoreEdit').addEventListener('click', () => {
   const origin = state.entry;
   if (!origin || !state.sourceAbc) return;
-  const draft = findDraft(`score-${origin.id}`) ?? { ...newDraft({ score: origin.id }), abc: state.sourceAbc };
-  editDraft(draft, origin);
+  window.open(siteUrl('studio', { score: origin.id }), '_blank', 'noopener');
 });
 $('sheetView').addEventListener('click', () => setView('sheet'));
 $('pianoView').addEventListener('click', () => setView('piano'));
 $('annotationsTab').addEventListener('click', () => { state.tab = 'annotations'; context(); });
 $('editionTab').addEventListener('click', () => { state.tab = 'edition'; context(); });
-$('studioEditorTab').addEventListener('click', () => { setStudioTab('editor'); });
-$('studioAboutTab').addEventListener('click', () => { renderStudioSource(); setStudioTab('about'); });
-$('studioTabs').addEventListener('keydown', (event) => {
+$('studioEditorTab')?.addEventListener('click', () => { setStudioTab('editor'); });
+$('studioAboutTab')?.addEventListener('click', () => { renderStudioSource(); setStudioTab('about'); });
+$('studioTabs')?.addEventListener('keydown', (event) => {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || state.archiveDetail) return;
   event.preventDefault();
   const editor = event.key === 'Home' || (event.key !== 'End' && event.target.id === 'studioAboutTab');
@@ -1002,7 +1483,21 @@ $('studioTabs').addEventListener('keydown', (event) => {
   $(editor ? 'studioEditorTab' : 'studioAboutTab').focus();
 });
 $('play').addEventListener('click', togglePlayback);
-$('restart').addEventListener('click', () => seekTo(0));
+$('restart').addEventListener('click', () => {
+  if (state.mode === 'studio') {
+    playToken++;
+    player?.pause();
+    state.loop = null;
+    player?.setLoop(null);
+    studio.selectMeasure(null);
+    updateMeasureHitAreaSelection(notation, null);
+  }
+  seekTo(0);
+});
+$('sheetViewport').addEventListener('contextmenu', openSheetMenu);
+$('sheetViewport').addEventListener('keydown', (event) => {
+  if (isContextKey(event)) openSheetMenu(event);
+});
 $('seek').addEventListener('input', () => seekTo(Number($('seek').value)));
 $('speed').addEventListener('change', () => {
   state.rate = Number($('speed').value);
@@ -1015,36 +1510,66 @@ $('mute').addEventListener('click', () => {
   $('mute').setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute');
   $('mute').setAttribute('aria-pressed', String(state.muted));
   setIcon($('mute'), state.muted ? 'muted' : 'volume');
+  $('studioVolumeValue').value = state.muted ? '0%' : `${Math.round(state.studioVolume * 100)}%`;
+});
+$('studioVolume').addEventListener('input', (event) => {
+  state.studioVolume = Number(event.target.value) / 100;
+  player?.setVolume(state.studioVolume);
+  if (state.muted) $('mute').click();
+  else $('studioVolumeValue').value = `${event.target.value}%`;
 });
 $('abcEditor').addEventListener('input', (event) => {
   const draft = state.studioDraft;
   if (event.inputType === 'insertFromPaste' && !draft.provenance && !draft.abc.trim() && $('abcEditor').value.trim()) {
     draft.provenance = notationSource($('abcEditor').value);
   }
+  studio.recordEdit($('abcEditor').value);
   storeDraft();
   clearTimeout(pendingDraft);
   pendingDraft = setTimeout(drawDraft, 230);
 });
-$('newDraft').addEventListener('click', () => editDraft(newDraft()));
+$('newDraft').addEventListener('click', () => editDraft({ ...newDraft(), abc: starterAbc }));
 $('openAbc').addEventListener('click', () => $('abcFile').click());
 $('abcFile').addEventListener('change', async () => {
+  const token = ++fileImportToken;
   const file = $('abcFile').files[0];
   $('abcFile').value = '';
-  if (!file) return;
-  if (file.size > 320_000) { toast('Choose a smaller ABC file.'); return; }
-  const token = locationToken;
+  if (!file || state.mode !== 'studio') return;
+  if (file.size > 320_000) { toast('Choose a score file under 320 KB.'); return; }
+  const isMusicXml = /\.(musicxml|xml|mxl)$/i.test(file.name);
+  const editor = $('abcEditor');
+  const previousDraft = editor.value;
+  const render = renderToken;
   try {
-    const abc = await file.text();
-    if (token !== locationToken || state.mode !== 'studio') return;
-    const name = file.name.replace(/\.(abc|txt)$/i, '');
-    editDraft({ ...newDraft({ name }), abc: abc.trimStart(), provenance: notationSource(abc, file.name) });
-  } catch { toast('The ABC file could not be read.'); }
+    const text = isMusicXml
+      ? await extractMusicXml(file, { maxXmlBytes: 4_000_000, maxContainerBytes: 64_000 })
+      : await file.text();
+    if (token !== fileImportToken || render !== renderToken || editor.value !== previousDraft) return;
+    const { abc, warnings } = isMusicXml ? parseMusicXmlForImport(text) : { abc: text, warnings: [] };
+    const source = abc.trimStart();
+    if (!source) throw new Error('The score file is empty.');
+    if (source.length > maxAbcLength) throw new Error('Choose a score with up to 250,000 ABC characters.');
+    const name = file.name.replace(/\.(abc|txt|musicxml|xml|mxl)$/i, '');
+    const provenance = isMusicXml ? undefined : notationSource(abc, file.name);
+    editDraft({ ...newDraft({ name }), abc: source, provenance }, null, { requirePlayable: isMusicXml });
+    if (warnings.length) toast(warnings.join(' '));
+  } catch (error) {
+    if (token === fileImportToken && state.mode === 'studio') {
+      toast(error?.message || 'The score file could not be read.');
+    }
+  }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
 $('headerImport').addEventListener('click', showImport);
+$('studioExport').addEventListener('click', showImport);
+$('studioDownloadVideo').addEventListener('click', () => {
+  $('importDialog').close();
+  showVideo();
+});
 $('scoreDownload').addEventListener('click', showImport);
 $('downloadXml').addEventListener('click', () => download('xml', $('downloadStatus')));
 $('downloadAbc').addEventListener('click', () => download('abc', $('downloadStatus')));
+$('printPdf').addEventListener('click', () => download('pdf', $('downloadStatus')));
 $('scoreVideo').addEventListener('click', showVideo);
 $('exportVideo').addEventListener('click', startVideo);
 $('cancelVideo').addEventListener('click', () => recording?.abort());
@@ -1058,8 +1583,7 @@ document.querySelectorAll('[data-close]').forEach((node) => {
 });
 function focusLibrary() {
   if (state.mode === 'studio') {
-    const first = $('personalLibrary').querySelector('a');
-    (first ?? $('closeCatalog')).focus();
+    studio.focusFiles();
   } else $('search').focus();
 }
 $('openCatalog').addEventListener('click', () => {
@@ -1080,7 +1604,7 @@ document.addEventListener('keydown', (event) => {
       document.body.classList.add('catalog-open');
       focusLibrary();
     }
-  } else if (event.code === 'Space' && state.timeline && !event.target.closest('button,a')) {
+  } else if (event.code === 'Space' && state.timeline && !event.target.closest('button,a,[role="button"]')) {
     event.preventDefault();
     togglePlayback();
   }
@@ -1114,7 +1638,7 @@ async function openLocation() {
   renderToken++;
   resetScore();
   setMode(page);
-  if (page === 'studio') $('studioPanel').hidden = true;
+  if (page === 'studio' && $('studioPanel')) $('studioPanel').hidden = true;
   if (page === 'about') {
     document.title = 'About · Chorale Online';
     return;

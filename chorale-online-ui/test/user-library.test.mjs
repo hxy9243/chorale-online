@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bookmarkedScores, findArchiveRecord, findDraft, newDraft, removeArchiveRecord, saveArchiveRecord,
-  saveDraft, savedArchiveRecords, setBookmarked,
+  bookmarkedScores, bookmarkedScoreTimes, findArchiveRecord, findDraft, mergeLibraryItems,
+  moveLibraryOrder, newDraft, removeArchiveRecord, saveArchiveRecord, saveDraft,
+  saveLibraryOrder, savedArchiveRecords, savedDrafts, savedLibraryOrder, setBookmarked,
 } from '../public/user-library.mjs';
 import { archiveSource, notationSource, sourceUrl } from '../public/score-source.mjs';
 
@@ -75,6 +76,70 @@ test('import attribution stays with a draft after its notation is edited', () =>
     assert.deepEqual(findDraft(draft.id).provenance, {
       name: 'Local file', format: 'ABC text (.txt)', fileName: 'original.txt', url: 'https://example.org/edition',
     });
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('mergeLibraryItems deduplicates, sorts newest first by default, and respects custom drag order', () => {
+  globalThis.localStorage = mockStorage();
+  try {
+    const drafts = [
+      { id: 'score-s1', score: 's1', abc: 'T:Catalog Draft', updated: 200 },
+      { id: 'd2', score: null, archive: 'a1', abc: 'T:Archive Draft', updated: 300 },
+      { id: 'd3', score: null, abc: 'T:Custom Draft', updated: 100 },
+    ];
+    const bookmarks = [
+      { id: 's1', title: 'Should be deduplicated' },
+      { id: 's2', title: 'Bookmark only' },
+    ];
+    const archives = [
+      { id: 'a1', title: 'Should be deduplicated', savedAt: 500 },
+      { id: 'a2', title: 'Archive only', savedAt: 250 },
+    ];
+
+    const defaultMerged = mergeLibraryItems({ drafts, bookmarks, archives });
+    assert.deepEqual(
+      defaultMerged.map((item) => item.key),
+      ['draft:d2', 'archive:a2', 'draft:score-s1', 'draft:d3', 'score:s2'],
+    );
+
+    const moved = moveLibraryOrder(defaultMerged.map((item) => item.key), 'draft:d3', 'draft:d2', 'before');
+    assert.equal(saveLibraryOrder(moved), true);
+    assert.deepEqual(savedLibraryOrder(), moved);
+
+    const reordered = mergeLibraryItems({ drafts, bookmarks, archives, order: savedLibraryOrder() });
+    assert.deepEqual(
+      reordered.map((item) => item.key),
+      ['draft:d3', 'draft:d2', 'archive:a2', 'draft:score-s1', 'score:s2'],
+    );
+
+    // Newly imported item not yet in saved order appears at the top
+    const withNew = mergeLibraryItems({
+      drafts: [...drafts, { id: 'd4', abc: 'T:Brand New Import', updated: 999 }],
+      bookmarks,
+      archives,
+      order: savedLibraryOrder(),
+    });
+    assert.equal(withNew[0].key, 'draft:d4');
+
+    // Converting a positioned bookmark into a draft preserves its custom order slot
+    const bookmarkFirstOrder = ['draft:d2', 'score:s2', 'draft:score-s1'];
+    const openedBookmark = mergeLibraryItems({
+      drafts: [...drafts, { id: 'score-s2', score: 's2', abc: 'T:Opened Bookmark', updated: 2000 }],
+      bookmarks,
+      archives,
+      order: bookmarkFirstOrder,
+    });
+    assert.deepEqual(
+      openedBookmark.slice(0, 4).map((item) => item.key),
+      ['archive:a2', 'draft:d3', 'draft:d2', 'draft:score-s2'],
+    );
+
+    // Newly set bookmarks record a timestamp for newest-first sorting
+    setBookmarked('new-bm', true);
+    const times = bookmarkedScoreTimes();
+    assert.ok(times.get('new-bm') > 1);
   } finally {
     delete globalThis.localStorage;
   }

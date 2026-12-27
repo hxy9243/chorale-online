@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+import { JSDOM } from 'jsdom';
 import { exportMusicXml } from 'chorale-online-ui/musicxml';
+import { withXmlWindow } from './score-converter.mjs';
+
+let xmlWindow;
 
 const media = {
   abc: 'text/plain; charset=utf-8',
@@ -58,7 +61,12 @@ export async function scoreDownloads(publicDir, env) {
     let body = files.get(name);
     if (body == null) {
       const abc = await readFile(resolve(publicDir, 'scores', work.id + '.abc'), 'utf8');
-      body = format === 'abc' ? abc : exportMusicXml(abc, work.title, work, DOMParser, XMLSerializer);
+      if (format === 'abc') {
+        body = abc;
+      } else {
+        xmlWindow ??= new JSDOM('').window;
+        body = withXmlWindow(xmlWindow, () => exportMusicXml(abc, work.title, work));
+      }
       files.set(name, body);
     }
     const headers = { 'Content-Type': media[format], 'Content-Length': Buffer.byteLength(body) };

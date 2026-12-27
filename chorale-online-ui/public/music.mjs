@@ -1,3 +1,5 @@
+export { scoreTimeline } from './vendor/chorale-score.mjs';
+
 export function lastIndexAt(items, time, timestamp) {
   let low = 0;
   let high = items.length;
@@ -9,26 +11,9 @@ export function lastIndexAt(items, time, timestamp) {
   return low - 1;
 }
 
-export function scoreTimeline(tune) {
-  const sequence = tune.setUpAudio();
-  const scale = tune.millisecondsPerMeasure(sequence.tempo) / 1000 / tune.getBarLength();
-  const notes = sequence.tracks.flatMap((track, voice) => track
-    .filter((event) => event.cmd === 'note' && event.pitch >= 0 && event.pitch <= 127 && event.duration > 0)
-    .map((event) => ({
-      onsetSeconds: event.start * scale,
-      durationSeconds: event.duration * scale,
-      midiPitch: event.pitch,
-      volume: event.volume,
-      voice,
-    })))
-    .sort((a, b) => a.onsetSeconds - b.onsetSeconds);
-  const events = tune.setTiming()
-    .filter((event) => event.type === 'event')
-    .map((event) => ({ ...event, time: event.milliseconds / 1000 }));
-  const measures = events.filter((event, index) => event.measureStart || index === 0);
-  const duration = Math.max(tune.totalTime || 0, sequence.totalDuration * scale || 0,
-    notes.reduce((end, note) => Math.max(end, note.onsetSeconds + note.durationSeconds), 0));
-  return { notes, events, measures, duration };
+export function measureNumberAt(timeline, scoreTime) {
+  const index = lastIndexAt(timeline.events, scoreTime + .001, (event) => event.time);
+  return (timeline.events[index]?.measureNumber ?? 0) + 1;
 }
 
 export function timeLabel(seconds) {
@@ -45,6 +30,8 @@ export class Player {
     this.duration = 0;
     this.offset = 0;
     this.rate = 1;
+    this.volume = 1;
+    this.muted = false;
     this.running = false;
   }
 
@@ -53,6 +40,7 @@ export class Player {
     this.notes = timeline.notes;
     this.duration = timeline.duration;
     this.offset = 0;
+    this.loop = null;
   }
 
   get time() {
@@ -68,6 +56,7 @@ export class Player {
 
   start() {
     if (this.running || !this.notes.length || this.duration <= 0) return;
+    if (this.loop && (this.offset < this.loop.start || this.offset >= this.loop.end)) this.offset = this.loop.start;
     if (this.offset >= this.duration) this.offset = 0;
     this.running = true;
     this.bus = this.context.createGain();
@@ -109,7 +98,17 @@ export class Player {
   }
 
   mute(muted) {
-    this.mix.gain.setTargetAtTime(muted ? 0 : .85, this.context.currentTime, .012);
+    this.muted = muted;
+    this.setVolume(this.volume);
+  }
+
+  setVolume(volume) {
+    this.volume = volume;
+    this.mix.gain.setTargetAtTime(this.muted ? 0 : .85 * volume, this.context.currentTime, .012);
+  }
+
+  setLoop(range) {
+    this.loop = range;
   }
 
   dispose() {
@@ -118,7 +117,11 @@ export class Player {
   }
 
   schedule() {
-    const cutoff = this.time + .20 * this.rate;
+    if (this.loop && this.time >= this.loop.end) {
+      this.seek(this.loop.start);
+      return;
+    }
+    const cutoff = Math.min(this.time + .20 * this.rate, (this.loop?.end ?? Infinity) - .000001);
     while (this.next < this.notes.length && this.notes[this.next].onsetSeconds <= cutoff) {
       this.sound(this.notes[this.next]);
       this.next++;
@@ -129,7 +132,8 @@ export class Player {
   sound(note) {
     const now = this.context.currentTime;
     const start = Math.max(now + .002, this.epoch + (note.onsetSeconds - this.offset) / this.rate);
-    const end = this.epoch + (note.onsetSeconds + note.durationSeconds - this.offset) / this.rate;
+    const noteEnd = Math.min(note.onsetSeconds + note.durationSeconds, this.loop?.end ?? Infinity);
+    const end = this.epoch + (noteEnd - this.offset) / this.rate;
     if (end <= start) return;
     const length = end - start;
     const volume = Math.max(.004, Math.min(.12, (note.volume ?? 90) / 128 * .085));

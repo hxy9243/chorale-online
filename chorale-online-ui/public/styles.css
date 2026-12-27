@@ -106,6 +106,9 @@ svg.icon{width:17px;height:17px;flex:none}
 #notation .score-active path{fill:#a83f28}
 #notation .measure-selected{fill:#d8e6f1;opacity:.72;pointer-events:none}
 #notation .score-cursor{stroke:#c55d45;stroke-width:1.7;pointer-events:none}
+#notation .abcjs-measure-hit-area{fill:transparent;stroke:transparent;pointer-events:all;cursor:pointer}
+#notation .abcjs-measure-hit-area:focus{outline:none;stroke:transparent;stroke-dasharray:none}
+#notation .abcjs-measure-hit-area:focus-visible{outline:none;stroke:var(--signal-context,#2563eb);stroke-width:2px}
 .piano-stage{background:#1d2025;border:1px solid #48464a;border-radius:8px;overflow:hidden;box-shadow:0 20px 45px #0004}
 .piano-stage canvas{display:block;width:100%;height:auto}
 .context-title{display:flex;align-items:center;gap:9px;margin-bottom:15px}
