@@ -73,11 +73,11 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     const fetched = await archive.get(result.id);
     assert.equal(fetched.result.id, result.id);
     assert.equal(fetched.result.composer, 'Frédéric Chopin');
-    assert.deepEqual(fetched.result.attribution, {
+    assert.deepEqual(fetched.result.provenance, {
       name: 'Study archive', format: 'MusicXML', url: 'https://example.org/edition',
     });
     const neighbor = (await archive.find('chopin op9no20', 1)).results[0];
-    assert.deepEqual((await archive.get(neighbor.id)).result.attribution, { name: 'Study archive', format: 'MusicXML' });
+    assert.deepEqual((await archive.get(neighbor.id)).result.provenance, { name: 'Study archive', format: 'MusicXML' });
     const browsed = await archive.browse(new URLSearchParams({
       instrument: 'Solo piano', composer: 'Frédéric Chopin', form: 'Nocturne', era: 'Romantic',
     }));
@@ -146,8 +146,8 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     const legacySample = await archive.random(8);
     assert.equal(legacySample.results.length, 8);
     assert.equal(new Set(legacySample.results.map(({ id }) => id)).size, 8);
-    await client.query('ALTER TABLE archive_score DROP COLUMN attribution');
-    assert.equal((await archive.get(legacySample.results[0].id)).result.attribution, null);
+    await client.query('ALTER TABLE archive_score DROP COLUMN provenance');
+    assert.equal((await archive.get(legacySample.results[0].id)).result.provenance, null);
 
     // Verify missing-table (42P01) handling across find, random, and get.
     await client.query('DROP TABLE archive_score_file, archive_info, archive_term, archive_score');

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS archive_score (
     document_length integer GENERATED ALWAYS AS (cardinality(string_to_array(search_text, ' '))) STORED
 );
 
-ALTER TABLE archive_score ADD COLUMN IF NOT EXISTS attribution jsonb;
+ALTER TABLE archive_score ADD COLUMN IF NOT EXISTS provenance jsonb;
 
 CREATE INDEX IF NOT EXISTS archive_score_document_idx ON archive_score USING gin (document);
 CREATE UNIQUE INDEX IF NOT EXISTS archive_score_row_num_idx ON archive_score (row_num) WHERE row_num IS NOT NULL;

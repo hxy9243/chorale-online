@@ -14,7 +14,7 @@ import { indexMusic } from '../src/music-search.mjs';
 const columns = [
   'id', 'title', 'movement_title', 'composer', 'arranger', 'instruments', 'year', 'musical_key',
   'opus', 'work_number', 'era', 'time_signatures', 'license_conflict', 'source', 'license',
-  'search_text', 'row_num', 'attribution',
+  'search_text', 'row_num', 'provenance',
 ];
 const titleColumns = ['title', 'movement_title', 'song_name', 'name'];
 const missingValues = new Set(['', 'nan', 'none', 'null', 'n/a', 'na']);
@@ -92,7 +92,7 @@ async function* metadata(path, source, enrichment, stats) {
         license: field(row, 'license'),
       }),
       row_num: number,
-      attribution: JSON.stringify({ name: name || undefined, format: format || undefined, url }),
+      provenance: JSON.stringify({ name: name || undefined, format: format || undefined, url }),
     };
   }
 }
@@ -134,7 +134,7 @@ export async function importArchive(client, { path, source, enrichmentPath, repl
           license text NOT NULL,
           search_text text NOT NULL,
           row_num integer,
-          attribution jsonb NOT NULL
+          provenance jsonb NOT NULL
         ) ON COMMIT DROP
       `);
       const copy = client.query(copyFrom(`COPY archive_score_staging (${columns.join(', ')}) FROM STDIN WITH (FORMAT csv)`));
@@ -161,7 +161,7 @@ export async function importArchive(client, { path, source, enrichmentPath, repl
           license = EXCLUDED.license,
           search_text = EXCLUDED.search_text,
           row_num = EXCLUDED.row_num,
-          attribution = coalesce(archive_score.attribution, '{}'::jsonb) || EXCLUDED.attribution
+          provenance = coalesce(archive_score.provenance, '{}'::jsonb) || EXCLUDED.provenance
       `);
       await client.query('TRUNCATE archive_term, archive_info');
     }

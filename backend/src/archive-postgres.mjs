@@ -66,7 +66,7 @@ const randomSql = `
   LIMIT $1
 `;
 const byIdSql = `
-  SELECT ${scoreColumns}, to_jsonb(score)->'attribution' AS attribution,
+  SELECT ${scoreColumns}, to_jsonb(score)->'provenance' AS provenance,
     nullif(to_jsonb(score)->>'source', '') AS source, nullif(to_jsonb(score)->>'license', '') AS license
   FROM archive_score score
   WHERE score.id = $1 AND score.license_conflict <> 'true'
