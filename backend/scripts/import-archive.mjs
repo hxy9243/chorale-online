@@ -8,11 +8,12 @@ import { parse } from 'csv-parse';
 import { stringify } from 'csv-stringify';
 import pg from 'pg';
 import { from as copyFrom } from 'pg-copy-streams';
+import { sourceUrl } from 'chorale-online-ui/score-source';
 import { indexMusic } from '../src/music-search.mjs';
 
 const columns = [
   'id', 'title', 'movement_title', 'composer', 'arranger', 'instruments', 'year', 'musical_key',
-  'opus', 'work_number', 'era', 'time_signatures', 'license_conflict', 'search_text', 'row_num',
+  'opus', 'work_number', 'era', 'time_signatures', 'license_conflict', 'search_text', 'row_num', 'attribution',
 ];
 const titleColumns = ['title', 'movement_title', 'song_name', 'name'];
 const missingValues = new Set(['', 'nan', 'none', 'null', 'n/a', 'na']);
@@ -60,6 +61,9 @@ async function* metadata(path, source, enrichment) {
     const title = field(row, ...titleColumns) || 'Untitled score';
     const movement = field(row, 'movement_title');
     const conflict = field(row, 'license_conflict').toLowerCase();
+    const name = field(row, 'source_name');
+    const format = field(row, 'source_format');
+    const url = sourceUrl(row.source_url?.trim());
     number++;
     yield {
       ...indexMusic({
@@ -78,6 +82,7 @@ async function* metadata(path, source, enrichment) {
         license_conflict: ['true', 'false'].includes(conflict) ? conflict : 'unknown',
       }),
       row_num: number,
+      attribution: JSON.stringify({ name: name || undefined, format: format || undefined, url }),
     };
   }
 }

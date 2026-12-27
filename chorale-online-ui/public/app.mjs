@@ -6,6 +6,7 @@ import { getResource } from './preview.mjs';
 import { searchCatalog } from './catalog.mjs';
 import { initLanding } from './landing.mjs';
 import { pagePaths, readRoute, routeUrl } from './routes.mjs';
+import { archiveSource, editionSource, notationSource, sourceUrl } from './score-source.mjs';
 import {
   bookmarkedScores, findArchiveRecord, findDraft, migrateTabDrafts, newDraft,
   removeArchiveRecord, saveArchiveRecord, saveDraft, savedArchiveRecords, savedDrafts, setBookmarked,
@@ -63,7 +64,7 @@ let catalogRequest;
 const scoreCache = new Map();
 const studioPlaceholder = { title: 'Studio', composer: '', collection: 'ABC workspace' };
 const state = {
-  mode: 'library', source: 'curated', tab: 'annotations', view: 'sheet',
+  mode: 'library', source: 'curated', tab: 'annotations', studioTab: 'editor', view: 'sheet',
   archive: null, archiveList: [], archiveDetail: null, page: 1, matches: 0, keyFallback: false,
   entry: null, studioOrigin: null, studioDraft: null, sourceAbc: '', timeline: null, position: 0,
   currentEvent: -1, currentMeasure: -1, activeNotes: [],
@@ -80,11 +81,10 @@ let pendingSearch, pendingDraft, toastTimer, recording;
 const notation = $('notation');
 const standalone = Boolean(globalThis.choralePreview);
 const siteUrl = (page, params) => routeUrl(location.href, page, params, standalone);
-const showLandingScores = initLanding(
-  loadScore,
-  (id) => siteUrl('studio', { score: id }),
-  (id) => siteUrl('studio', { archive: id }),
-);
+const showDiscovery = initLanding(siteUrl, (params) => {
+  writeLocation('search', { params });
+  openLocation();
+});
 
 function draftRoute(draft) {
   if (draft.score) return { score: draft.score };
@@ -262,18 +262,65 @@ function currentWork() {
   return state.entry;
 }
 
+function setStudioTab(tab) {
+  const editor = tab === 'editor' && !state.archiveDetail;
+  if (!state.archiveDetail) state.studioTab = tab;
+  $('studioEditorTab').disabled = Boolean(state.archiveDetail);
+  for (const [id, selected] of [['studioEditorTab', editor], ['studioAboutTab', !editor]]) {
+    $(id).classList.toggle('on', selected);
+    $(id).setAttribute('aria-selected', String(selected));
+    $(id).tabIndex = selected ? 0 : -1;
+  }
+  $('editorPanel').hidden = !editor;
+  $('studioAbout').hidden = editor;
+}
+
+function renderStudioSource() {
+  const record = state.archiveDetail;
+  const draft = state.studioDraft;
+  const source = record ? archiveSource(record) : draft?.provenance;
+  const body = $('studioSourceFields');
+  body.replaceChildren();
+  $('studioSourceEmpty').hidden = Boolean(source && Object.keys(source).length);
+  for (const [label, value, href] of [
+    ['Source', source?.name || source?.archive || ((record || draft?.archive) && 'Local archive'), !source?.name && source?.archiveUrl],
+    ['Source URL', source?.url, source?.url],
+    ['Source format', source?.format || (record && 'Metadata record')],
+    ['Original filename', source?.fileName],
+    ['Edition', source?.edition],
+    ['Excerpt', source?.scope],
+    ['Archive', source?.name && source?.archive, source?.archiveUrl],
+    ['Archive record ID', source?.recordId],
+    ['Studio format', draft?.abc && 'ABC'],
+  ]) {
+    if (!value) continue;
+    const detail = h('dd', '', value);
+    const url = sourceUrl(href);
+    if (url) {
+      const link = h('a', 'edition-link', value);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      detail.replaceChildren(link);
+    }
+    body.append(h('dt', '', label), detail);
+  }
+}
+
 function setMode(mode) {
   state.mode = mode;
   const studio = mode === 'studio';
   const workspace = studio || mode === 'library';
-  $('landing').hidden = mode !== 'landing';
+  $('landing').hidden = mode !== 'landing' && mode !== 'search';
+  $('collectionsPage').hidden = mode !== 'collections';
+  document.body.classList.toggle('discovery', ['landing', 'search', 'collections'].includes(mode));
   $('about').hidden = mode !== 'about';
   $('workspace').hidden = !workspace;
   $('dock').hidden = !workspace;
   $('headerImport').hidden = !workspace;
   document.body.classList.remove('catalog-open');
   for (const link of document.querySelectorAll('.modes [data-page]')) {
-    if (link.dataset.page === mode) link.setAttribute('aria-current', 'page');
+    if (link.dataset.page === (mode === 'search' ? 'landing' : mode)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   $('railTitle').textContent = studio ? 'My library' : 'Score library';
@@ -287,7 +334,8 @@ function setMode(mode) {
     $('archiveAttribution').hidden = true;
   }
   $('studyPanel').hidden = studio;
-  $('editorPanel').hidden = !studio;
+  $('studioPanel').hidden = !studio;
+  if (studio) setStudioTab(state.studioTab);
   $('scoreEdit').hidden = studio;
   $('archiveDetail').hidden = true;
   $('scoreToolbar').hidden = false;
@@ -408,12 +456,10 @@ function openStudioArchive(item) {
   state.studioOrigin = null;
   state.archiveDetail = item;
   setMode('studio');
-  $('studyPanel').hidden = false;
-  $('editorPanel').hidden = true;
   $('headerImport').hidden = true;
   $('archiveAttribution').hidden = state.archive?.source !== 'pdmx';
   renderArchiveDetail(item, true);
-  context();
+  renderStudioSource();
   updatePersonalLibrary();
 }
 
@@ -460,9 +506,16 @@ async function selectScore(work, updateUrl = false) {
     if (token === renderToken) notation.replaceChildren(h('p', '', error.message));
   }
 }
-function openStudio(draft, origin = null) {
+function openStudio(draft, origin = null, record = findArchiveRecord(draft.archive)) {
   renderToken++;
   clearTimeout(pendingDraft);
+  const inferred = origin ? editionSource(origin)
+    : draft.archive ? archiveSource(record ?? { id: draft.archive }, null, true) : {};
+  const missing = Object.entries(inferred).filter(([key]) => !draft.provenance?.[key]);
+  if (missing.length) {
+    draft.provenance = { ...draft.provenance, ...Object.fromEntries(missing) };
+    if (draft.updated) saveDraft(draft);
+  }
   state.studioDraft = draft;
   state.studioOrigin = origin;
   $('abcEditor').value = draft.abc;
@@ -471,11 +524,13 @@ function openStudio(draft, origin = null) {
   setMode('studio');
   setView('sheet');
   updatePersonalLibrary();
+  renderStudioSource();
   drawDraft();
 }
 
 function editDraft(draft, origin) {
   openStudio(draft, origin);
+  setStudioTab('editor');
   const saved = storeDraft(false);
   writeLocation('studio', saved || origin ? draftRoute(draft) : {});
   $('abcEditor').focus({ preventScroll: true });
@@ -818,6 +873,16 @@ $('sheetView').addEventListener('click', () => setView('sheet'));
 $('pianoView').addEventListener('click', () => setView('piano'));
 $('annotationsTab').addEventListener('click', () => { state.tab = 'annotations'; context(); });
 $('editionTab').addEventListener('click', () => { state.tab = 'edition'; context(); });
+$('studioEditorTab').addEventListener('click', () => { setStudioTab('editor'); });
+$('studioAboutTab').addEventListener('click', () => { renderStudioSource(); setStudioTab('about'); });
+$('studioTabs').addEventListener('keydown', (event) => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || state.archiveDetail) return;
+  event.preventDefault();
+  const editor = event.key === 'Home' || (event.key !== 'End' && event.target.id === 'studioAboutTab');
+  renderStudioSource();
+  setStudioTab(editor ? 'editor' : 'about');
+  $(editor ? 'studioEditorTab' : 'studioAboutTab').focus();
+});
 $('play').addEventListener('click', togglePlayback);
 $('restart').addEventListener('click', () => seekTo(0));
 $('seek').addEventListener('input', () => seekTo(Number($('seek').value)));
@@ -833,7 +898,11 @@ $('mute').addEventListener('click', () => {
   $('mute').setAttribute('aria-pressed', String(state.muted));
   setIcon($('mute'), state.muted ? 'muted' : 'volume');
 });
-$('abcEditor').addEventListener('input', () => {
+$('abcEditor').addEventListener('input', (event) => {
+  const draft = state.studioDraft;
+  if (event.inputType === 'insertFromPaste' && !draft.provenance && !draft.abc.trim() && $('abcEditor').value.trim()) {
+    draft.provenance = notationSource($('abcEditor').value);
+  }
   storeDraft();
   clearTimeout(pendingDraft);
   pendingDraft = setTimeout(drawDraft, 230);
@@ -845,11 +914,12 @@ $('abcFile').addEventListener('change', async () => {
   $('abcFile').value = '';
   if (!file) return;
   if (file.size > 320_000) { toast('Choose a smaller ABC file.'); return; }
+  const token = locationToken;
   try {
     const abc = await file.text();
-    if (state.mode !== 'studio') return;
+    if (token !== locationToken || state.mode !== 'studio') return;
     const name = file.name.replace(/\.(abc|txt)$/i, '');
-    editDraft({ ...newDraft({ name }), abc: abc.trimStart() });
+    editDraft({ ...newDraft({ name }), abc: abc.trimStart(), provenance: notationSource(abc, file.name) });
   } catch { toast('The ABC file could not be read.'); }
 });
 $('convertXml').addEventListener('click', () => download('xml', $('editorStatus')));
@@ -885,9 +955,9 @@ $('closeCatalog').addEventListener('click', () => {
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')
     || event.target.closest('input,textarea,select') || event.target.isContentEditable) return;
-  if (event.key === '/' && state.mode !== 'about') {
+  if (event.key === '/' && !['about', 'collections'].includes(state.mode)) {
     event.preventDefault();
-    if (state.mode === 'landing') $('landingSearch').focus();
+    if (state.mode === 'landing' || state.mode === 'search') $('landingSearch').focus();
     else {
       document.body.classList.add('catalog-open');
       focusLibrary();
@@ -916,7 +986,7 @@ function loadCatalog() {
 async function openLocation() {
   const token = ++locationToken;
   const url = new URL(location.href);
-  const { page, score, draft, archive } = readRoute(url, standalone);
+  const { page, score, draft, archive, collection } = readRoute(url, standalone);
   if (!standalone && page === 'studio' && url.searchParams.get('view') === 'abc') {
     url.pathname = pagePaths.studio;
     url.searchParams.delete('view');
@@ -926,9 +996,14 @@ async function openLocation() {
   renderToken++;
   resetScore();
   setMode(page);
-  if (page === 'landing' || page === 'about') {
-    document.title = page === 'about' ? 'About · Chorale Online' : 'Chorale Online';
-    if (page === 'landing') showLandingScores();
+  if (page === 'studio') $('studioPanel').hidden = true;
+  if (page === 'about') {
+    document.title = 'About · Chorale Online';
+    return;
+  }
+  if (['landing', 'search', 'collections'].includes(page)) {
+    document.title = { landing: 'Chorale Online', search: 'Search scores · Chorale Online', collections: 'Collections · Chorale Online' }[page];
+    showDiscovery(page, page === 'collections' ? collection : url.searchParams);
     return;
   }
   try {
@@ -945,7 +1020,10 @@ async function openLocation() {
             const data = await response.json();
             if (token !== locationToken) return;
             if (data.info) state.archive = data.info;
-            record = data.result ?? null;
+            if (data.result) {
+              const previous = findArchiveRecord(data.result.id)?.provenance;
+              record = { ...data.result, provenance: { ...previous, ...archiveSource(data.result, data.info) } };
+            }
             if (!record) message = 'Archive record not found.';
           } else if (response.status === 404) {
             message = 'Archive record not found.';
@@ -957,7 +1035,7 @@ async function openLocation() {
           saveArchiveRecord(record);
           const existing = findDraft(`archive-${record.id}`);
           if (existing) {
-            openStudio(existing, null);
+            openStudio(existing, null, record);
             return;
           }
           let abc = null;
@@ -982,9 +1060,10 @@ async function openLocation() {
               name: record.title,
               abc,
               updated: Date.now(),
+              provenance: archiveSource(record, null, true),
             };
             saveDraft(archiveDraft);
-            openStudio(archiveDraft, null);
+            openStudio(archiveDraft, null, record);
             return;
           }
           openStudioArchive(record);
@@ -992,10 +1071,13 @@ async function openLocation() {
           return;
         }
         const local = findArchiveRecord(archive);
+        const existing = findDraft(`archive-${archive}`);
+        if (existing) {
+          openStudio(existing, null, local);
+          return;
+        }
         if (local) {
-          const existing = findDraft(`archive-${local.id}`);
-          if (existing) openStudio(existing, null);
-          else openStudioArchive(local);
+          openStudioArchive(local);
           return;
         }
         openStudio(newDraft());
@@ -1007,7 +1089,12 @@ async function openLocation() {
       const origin = catalog.find((item) => item.id === (saved?.score ?? score));
       let editionDraft = null;
       if (!saved && origin) {
-        editionDraft = { ...newDraft({ score: origin.id, name: origin.title }), abc: await loadScore(origin.id), updated: Date.now() };
+        editionDraft = {
+          ...newDraft({ score: origin.id, name: origin.title }),
+          abc: await loadScore(origin.id),
+          updated: Date.now(),
+          provenance: editionSource(origin),
+        };
         if (token !== locationToken) return;
         saveDraft(editionDraft);
       }

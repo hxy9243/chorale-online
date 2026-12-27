@@ -4,6 +4,8 @@ import { createReadStream } from 'node:fs';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { catalogResponse, clampLimit, clampPage } from 'chorale-online-ui/catalog';
+import { collections } from 'chorale-online-ui/collections';
+import { discoveryResponse } from 'chorale-online-ui/discovery-search';
 import { pageAtPath, pagePaths } from 'chorale-online-ui/routes';
 import pg from 'pg';
 import { openArchive } from './archive.mjs';
@@ -51,6 +53,7 @@ export async function createAppServer({
   };
 
   const curatedShuffle = (limit) => catalogResponse(catalog, new URL(`/api/discovery?limit=${limit}`, 'http://localhost'));
+  const collectionArchiveIds = collections.flatMap(({ pieces }) => pieces.map(({ openmusic }) => openmusic).filter(Boolean));
 
   return createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -81,6 +84,16 @@ export async function createAppServer({
       }
       if (route === '/api/search') {
         if (!checkArchiveRate(req, res)) return;
+        if (url.searchParams.get('browse') === '1') {
+          let browsed;
+          try {
+            if (database?.browse) browsed = await database.browse(url.searchParams);
+            else if (archive?.info) browsed = { info: archive.info, ...archive.browse(url.searchParams) };
+          } catch (error) {
+            console.error('Catalog browse fallback:', error.message);
+          }
+          return json(res, discoveryResponse(catalog, url.searchParams, browsed));
+        }
         const page = clampPage(url.searchParams.get('page'));
         const query = url.searchParams.get('q') ?? '';
         let data = { info: null, results: [], matches: 0 };
@@ -92,6 +105,10 @@ export async function createAppServer({
         }
         if (data.info) return json(res, { source: 'archive', page, ...data });
         return json(res, catalogResponse(catalog, url));
+      }
+      if (route === '/api/collections/availability') {
+        if (!checkArchiveRate(req, res)) return;
+        return json(res, await database?.availability?.(collectionArchiveIds) ?? { results: [] });
       }
       if (route === '/api/archive') {
         if (!checkArchiveRate(req, res)) return;
@@ -137,8 +154,9 @@ export async function createAppServer({
       }
       if (route.startsWith('/api/download/')) return await download(req, res, route.slice('/api/download/'.length), true);
       const page = pageAtPath(route);
-      if (page && url.pathname !== pagePaths[page]) {
-        return res.writeHead(308, { Location: pagePaths[page] + url.search }).end();
+      const pagePath = page === 'collections' ? route.replace(/\/$/, '') : pagePaths[page];
+      if (page && url.pathname !== pagePath) {
+        return res.writeHead(308, { Location: pagePath + url.search }).end();
       }
       const file = resolve(publicDir, page ? 'index.html' : '.' + route);
       if (file.startsWith(scoreDir)) return await download(req, res, file.slice(scoreDir.length), false);

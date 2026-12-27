@@ -7,6 +7,11 @@ const base = 'http://127.0.0.1:4178/';
 test('site paths and reader links survive direct navigation', () => {
   assert.equal(pageAtPath('/about/'), 'about');
   assert.equal(pageAtPath('/studio'), 'studio');
+  assert.equal(pageAtPath('/collections/chopin/'), 'collections');
+  assert.deepEqual(readRoute(new URL('/collections/chopin', base)), { page: 'collections', collection: 'chopin' });
+  assert.equal(routeUrl(base, 'collections', { collection: 'bach' }).pathname, '/collections/bach');
+  const search = routeUrl(base, 'search', { params: new URLSearchParams('instrument=Piano&form=Nocturne') });
+  assert.equal(search.href, base + 'search?instrument=Piano&form=Nocturne');
   assert.equal(pageAtPath('/api/search'), undefined);
   assert.deepEqual(readRoute(new URL('/about', base)), { page: 'about', score: null });
   assert.equal(readRoute(new URL('/?score=bach-bwv846', base)).page, 'library');
@@ -44,4 +49,5 @@ test('standalone routes stay inside the same HTML file', () => {
   assert.equal(readRoute(archive, true).archive, 'abc123');
   assert.equal(routeUrl(studio, 'landing', {}, true).href, file);
   assert.equal(readRoute(routeUrl(file, 'about', {}, true), true).page, 'about');
+  assert.equal(readRoute(routeUrl(file, 'collections', { collection: 'mozart' }, true), true).collection, 'mozart');
 });

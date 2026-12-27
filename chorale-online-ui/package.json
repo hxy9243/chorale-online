@@ -6,8 +6,11 @@
   "exports": {
     "./catalog": "./public/catalog.mjs",
     "./catalog.json": "./public/catalog.json",
+    "./collections": "./public/collections.mjs",
+    "./discovery-search": "./public/discovery-search.mjs",
     "./musicxml": "./public/musicxml.mjs",
-    "./routes": "./public/routes.mjs"
+    "./routes": "./public/routes.mjs",
+    "./score-source": "./public/score-source.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

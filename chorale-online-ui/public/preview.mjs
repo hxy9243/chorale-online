@@ -1,4 +1,5 @@
 import { catalogResponse, clampLimit, clampPage, isCatalogRequest } from './catalog.mjs';
+import { browseRecords, discoveryResponse } from './discovery-search.mjs';
 
 const indexCache = new WeakMap();
 let staticCatalog;
@@ -6,8 +7,8 @@ const fold = (value) => (value || '').normalize('NFD').replace(/\p{M}/gu, '').to
 const tokens = (value) => fold(value).match(/[\p{L}\p{N}]+/gu) ?? [];
 
 function archiveRecord(row) {
-  const [id, title, composer, instruments, year, musical_key, license_conflict] = row;
-  return { id, title, composer, instruments, year, musical_key, license_conflict };
+  const [id, title, composer, instruments, year, musical_key, license_conflict, era] = row;
+  return { id, title, composer, instruments, year, musical_key, license_conflict, ...(era && { era }) };
 }
 
 function previewArchive(data, params) {
@@ -55,7 +56,8 @@ export async function getResource(path) {
       if (!fixture.ok) return response;
       staticCatalog = await fixture.json();
     }
-    return Response.json(catalogResponse(staticCatalog, url));
+    return Response.json(url.pathname === '/api/search' && url.searchParams.get('browse') === '1'
+      ? discoveryResponse(staticCatalog, url.searchParams) : catalogResponse(staticCatalog, url));
   }
   let route;
   try {
@@ -69,6 +71,11 @@ export async function getResource(path) {
     return Response.json(catalogResponse(data.catalog, url));
   }
   if (route === '/api/search') {
+    if (url.searchParams.get('browse') === '1') {
+      const records = function* () { for (const row of data.archive.records) yield archiveRecord(row); };
+      const archive = hasArchive ? { info: data.archive.info, ...browseRecords(records(), url.searchParams) } : null;
+      return Response.json(discoveryResponse(data.catalog, url.searchParams, archive));
+    }
     if (hasArchive) return Response.json({ source: 'archive', ...previewArchive(data.archive, url.searchParams) });
     return Response.json(catalogResponse(data.catalog, url));
   }

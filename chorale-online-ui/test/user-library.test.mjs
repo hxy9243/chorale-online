@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bookmarkedScores, findArchiveRecord, removeArchiveRecord, saveArchiveRecord, savedArchiveRecords, setBookmarked,
+  bookmarkedScores, findArchiveRecord, findDraft, newDraft, removeArchiveRecord, saveArchiveRecord,
+  saveDraft, savedArchiveRecords, setBookmarked,
 } from '../public/user-library.mjs';
+import { archiveSource, notationSource, sourceUrl } from '../public/score-source.mjs';
 
 function mockStorage() {
   const store = new Map();
@@ -39,4 +41,29 @@ test('saved archive records and bookmarks persist in browser storage', () => {
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test('import attribution stays with a draft after its notation is edited', () => {
+  globalThis.localStorage = mockStorage();
+  try {
+    const abc = 'X:1\nT:Imported\nS:https://example.org/edition\nK:C\nC4|';
+    const draft = { ...newDraft(), abc, provenance: notationSource(abc, 'original.txt') };
+    assert.equal(saveDraft(draft), true);
+    const edited = { ...findDraft(draft.id), abc: 'X:1\nT:Edited\nK:C\nD4|' };
+    assert.equal(saveDraft(edited), true);
+    assert.deepEqual(findDraft(draft.id).provenance, {
+      name: 'Local file', format: 'ABC text (.txt)', fileName: 'original.txt', url: 'https://example.org/edition',
+    });
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('archive attribution distinguishes dataset and original format and accepts only web links', () => {
+  const record = { id: 'a1', attribution: { name: 'Example archive', url: 'file:///local/score.mxl' } };
+  const provenance = archiveSource(record, { source: 'openmusic' });
+  assert.deepEqual(provenance, { name: 'Example archive', archive: 'OpenMusic', recordId: 'a1' });
+  assert.equal(archiveSource({ ...record, provenance }, null, true).format, 'Compressed MusicXML (.mxl)');
+  assert.equal(sourceUrl('javascript:alert(1)'), undefined);
+  assert.equal(sourceUrl('https://user:password@example.org/edition'), undefined);
 });

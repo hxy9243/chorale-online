@@ -9,7 +9,9 @@ const catalog = JSON.parse(input('catalog.json'));
 const data = { catalog, scores: Object.fromEntries(catalog.map(({ id }) => [id, input('scores/' + id + '.abc')])) };
 if (privateArchive) {
   const db = new DatabaseSync(privateArchive, { readOnly: true });
-  const statement = db.prepare('SELECT id, title, composer, instruments, year, musical_key, license_conflict FROM score ORDER BY rowid');
+  const hasEra = db.prepare('PRAGMA table_info(score)').all().some(({ name }) => name === 'era');
+  const statement = db.prepare('SELECT id, title, composer, instruments, year, musical_key, license_conflict'
+    + (hasEra ? ', era' : '') + ' FROM score ORDER BY rowid');
   statement.setReturnArrays(true);
   data.archive = { info: db.prepare('SELECT source, count FROM details').get(), records: statement.all() };
   db.close();
@@ -30,6 +32,7 @@ const notices = [
 const html = input('index.html')
   .replaceAll('/assets/chorale.svg', asset('chorale.svg', 'image/svg+xml'))
   .replace('<link rel="stylesheet" href="/styles.css">', () => '<style>' + css + '</style>')
+  .replace('<link rel="stylesheet" href="/discovery.css">', () => '<style>' + input('discovery.css') + '</style>')
   .replace('  <script src="/vendor/abcjs.js" defer></script>\n', '')
   .replace('  <script src="/app.mjs" type="module"></script>\n', '')
   .replace('</body>', () => '<!-- Third-party notices\n' + notices + '\n-->\n<script>'

@@ -1,209 +1,350 @@
 import { maxPage } from './catalog.mjs';
+import { collections } from './collections.mjs';
+import { browsePageSize, browseParams, facetKeys, facets } from './discovery-search.mjs';
 import { getResource } from './preview.mjs';
 
-export function initLanding(loadScore, scoreUrl, archiveUrl = scoreUrl) {
-  const form = document.getElementById('landingSearchForm');
-  const input = document.getElementById('landingSearch');
-  const heading = document.getElementById('landingCollectionTitle');
-  const shuffle = document.getElementById('shuffleScores');
-  const status = document.getElementById('landingStatus');
-  const list = document.getElementById('landingScores');
-  const pagination = document.getElementById('landingPagination');
-  const prevPage = document.getElementById('landingPrevPage');
-  const nextPage = document.getElementById('landingNextPage');
-  const pageLabel = document.getElementById('landingPageLabel');
-  const attribution = document.getElementById('landingAttribution');
-  const collection = heading?.closest('.landing-collection');
-  const template = document.getElementById('scoreCard');
-  const thumbnails = new Map();
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+};
+const link = (className, text, href) => {
+  const node = el('a', className, text);
+  node.href = href;
+  return node;
+};
+const number = (value) => value.toLocaleString();
+
+function scoreRow({ title, work, subtitle, scope, action, href, start }) {
+  const row = el('li', 'discover-score-row');
+  const copy = el('div', 'discover-score-copy');
+  copy.append(el('h3', '', title));
+  const meta = el('p');
+  meta.append(el('span', 'discover-mobile-work', work ? work + ' · ' : ''), subtitle);
+  if (start) meta.append(el('span', 'discover-start', 'Start here'));
+  copy.append(meta);
+  const actions = el('div', 'discover-score-actions');
+  if (scope) actions.append(el('span', 'discover-scope', scope));
+  const open = link('button', action, href);
+  open.setAttribute('aria-label', action + ' — ' + title);
+  actions.append(open);
+  row.append(el('span', 'discover-work-number', work), copy, actions);
+  return row;
+}
+
+function scopeFor(score, source) {
+  if (source === 'curated') return 'Reviewed excerpt';
+  if (score.available === true) return 'Archive score';
+  if (score.available === false) return 'Catalog record';
+  return 'Archive';
+}
+
+export function initLanding(siteUrl, navigateSearch) {
+  const form = $('landingSearchForm');
+  const input = $('landingSearch');
+  const heading = $('landingCollectionTitle');
+  const shuffle = $('shuffleScores');
+  const status = $('landingStatus');
+  const list = $('landingScores');
+  const pagination = $('landingPagination');
+  const prev = $('landingPrevPage');
+  const next = $('landingNextPage');
+  const facetRoot = $('discoverFacets');
+  const chips = $('discoverChips');
+  const menus = new Map();
+  const details = $('collectionDetail');
+  let params = new URLSearchParams();
   let discovery;
-  let discoverySource = 'curated';
-  let discoveryArchiveSource = null;
-  let currentPage = 1;
-  let totalPages = 1;
-  let pending;
-  let request = 0;
+  let defaultFacets;
+  let availableRecords;
+  let token = 0;
+  let jumpToResults = false;
 
-  async function renderThumbnail(id, target) {
-    target.setAttribute('aria-hidden', 'true');
-    try {
-      if (!thumbnails.has(id)) {
-        const preview = loadScore(id).then((abc) => {
-          const container = document.createElement('div');
-          container.className = 'score-thumbnail-engraving';
-          container.setAttribute('aria-hidden', 'true');
-          const music = abc.replace(/^[TCON]:[^\n]*\n/gm, '');
-          // abcjs measures SVG elements in the document to size each system.
-          document.body.append(container);
-          try {
-            window.ABCJS.renderAbc(container, music, {
-              add_classes: true, oneSvgPerLine: true, printTempo: false,
-              staffwidth: 560, paddingtop: 3, paddingbottom: 3, paddingleft: 2, paddingright: 2,
-            });
-            const systems = [...container.querySelectorAll('svg')].filter((svg) => svg.querySelector('.abcjs-staff'));
-            if (!systems.length) throw new Error('No notation to preview');
-            return systems.slice(0, 2);
-          } finally { container.remove(); }
-        });
-        thumbnails.set(id, preview);
-      }
-      const systems = await thumbnails.get(id);
-      target.replaceChildren(...systems.map((svg) => svg.cloneNode(true)));
-    } catch {
-      thumbnails.delete(id);
-      const message = document.createElement('span');
-      message.className = 'score-thumbnail-unavailable';
-      message.textContent = 'Preview unavailable';
-      target.replaceChildren(message);
-    }
+  function searchWith(nextParams) {
+    nextParams.delete('view');
+    navigateSearch(nextParams);
   }
 
-  function renderArchiveThumbnail(score, target) {
-    target.removeAttribute('aria-hidden');
-    const wrap = document.createElement('div');
-    wrap.className = 'score-thumbnail-archive';
-    const label = document.createElement('span');
-    label.className = 'score-thumbnail-eyebrow';
-    label.textContent = ['Archive', score.era, score.year].filter(Boolean).join(' · ');
-    wrap.append(label);
-    const catalogNumber = [
-      score.opus && 'Op. ' + score.opus,
-      score.work_number && 'No. ' + score.work_number,
-    ].filter(Boolean).join(' ');
-    if (catalogNumber) {
-      const meta = document.createElement('strong');
-      meta.textContent = catalogNumber;
-      wrap.append(meta);
-    } else if (score.time_signatures) {
-      const detail = document.createElement('span');
-      detail.className = 'score-thumbnail-detail';
-      detail.textContent = 'Meter ' + score.time_signatures;
-      wrap.append(detail);
-    }
-    target.replaceChildren(wrap);
-  }
-
-  function renderCards(scores, isArchive) {
-    const cards = scores.map((score) => {
-      const card = template.content.cloneNode(true);
-      const link = card.querySelector('a');
-      link.href = isArchive ? archiveUrl(score.id) : scoreUrl(score.id);
-      card.querySelector('.score-card-title').textContent = score.title;
-      const subtitle = isArchive
-        ? [score.composer, score.musical_key, score.instruments].filter(Boolean).join(' · ') || 'Catalog record'
-        : [score.composer, score.work].filter(Boolean).join(' · ');
-      card.querySelector('.score-card-composer').textContent = subtitle;
-      const thumb = card.querySelector('.score-thumbnail');
-      if (isArchive) renderArchiveThumbnail(score, thumb);
-      else renderThumbnail(score.id, thumb);
-      return card;
+  function resultRow(score, source) {
+    const reviewed = source === 'curated';
+    const scope = scopeFor(score, source);
+    const work = score.work || [score.opus && 'Op. ' + score.opus, score.work_number && 'No. ' + score.work_number]
+      .filter(Boolean).join(' ');
+    return scoreRow({
+      title: score.title, work, scope,
+      subtitle: [score.composer, score.instrument ?? score.instruments, score.period ?? score.era]
+        .filter(Boolean).join(' · '),
+      action: scope === 'Catalog record' ? 'View record' : 'Open in Studio',
+      href: siteUrl('studio', reviewed ? { score: score.id } : { archive: score.id }),
     });
-    list.replaceChildren(...cards);
   }
 
-  function updateAttribution(isArchive, source) {
-    if (attribution) attribution.hidden = !(isArchive && source === 'pdmx');
+  function collectionCard(collection) {
+    const card = link('collection-card', '', siteUrl('collections', { collection: collection.id }));
+    card.dataset.composer = collection.id;
+    const copy = el('div');
+    const name = el('h3');
+    name.append(collection.title.replace(/ Essentials$/, ''), el('br'), 'Essentials');
+    copy.append(el('p', 'collection-category', collection.category), name, el('p', 'collection-copy', collection.blurb));
+    const footer = el('span', 'collection-card-footer');
+    const arrow = el('span', '', '→');
+    arrow.setAttribute('aria-hidden', 'true');
+    footer.append(collection.pieces.length + ' pieces', arrow);
+    card.append(copy, footer);
+    return card;
   }
 
-  function updatePagination(visible, page, pages, restoreFocusFrom) {
-    currentPage = page;
-    totalPages = pages;
-    pagination.hidden = !visible || pages <= 1;
-    pageLabel.textContent = page + ' / ' + pages.toLocaleString();
-    prevPage.disabled = page <= 1;
-    nextPage.disabled = page >= pages;
-    if (restoreFocusFrom?.disabled) {
-      const fallback = restoreFocusFrom === prevPage ? (!nextPage.disabled ? nextPage : heading)
-        : (!prevPage.disabled ? prevPage : heading);
-      fallback?.focus({ preventScroll: true });
-    }
-  }
+  $('featuredCards').replaceChildren(...collections.slice(0, 2).map(collectionCard));
+  $('allCollectionCards').replaceChildren(...collections.map(collectionCard));
 
-  function formatStatus(query, matches, results, page, keyFallback) {
-    if (!results.length) {
-      if (query && matches > 0) return 'No results on this page.';
-      return query ? 'No scores match your search.' : 'No scores are available.';
-    }
-    if (!query) return '';
-    const start = (page - 1) * 25 + 1;
-    const end = start + results.length - 1;
-    const countText = matches === 1 ? '1 score found'
-      : matches > results.length ? `Showing ${start.toLocaleString()}–${end.toLocaleString()} of ${matches.toLocaleString()} scores`
-      : `${matches.toLocaleString()} scores found`;
-    return keyFallback
-      ? `No exact key match — showing the same note name and mode. ${countText}`
-      : countText;
-  }
-
-  function show(shuffling = false, debounce = false, page = 1, scrollTop = false, focusButton = null) {
-    clearTimeout(pending);
-    const token = ++request;
-    const query = input.value.trim();
-    heading.textContent = query ? 'Search results' : 'Discover scores';
-    shuffle.hidden = Boolean(query);
-    if (!query && discovery && !shuffling) {
-      shuffle.disabled = false;
-      renderCards(discovery, discoverySource === 'archive');
-      updateAttribution(discoverySource === 'archive', discoveryArchiveSource);
-      updatePagination(false, 1, 1);
-      status.textContent = discovery.length ? '' : 'No scores are available.';
+  async function showCollection(slug) {
+    const request = ++token;
+    const collection = collections.find(({ id }) => id === slug);
+    $('collectionsIndex').hidden = Boolean(slug);
+    details.hidden = !slug;
+    if (!slug) return;
+    const back = link('discover-link', '← Collections', siteUrl('collections'));
+    if (!collection) {
+      details.replaceChildren(back, el('h1', 'collections-heading', 'Collection not found'));
       return;
     }
-    if (!shuffling) list.replaceChildren();
-    shuffle.disabled = shuffling;
-    updatePagination(false, 1, 1);
-    updateAttribution(false, null);
-    status.textContent = query ? 'Searching…' : 'Loading scores…';
-    const path = query
-      ? '/api/search?' + new URLSearchParams({ q: query, page })
-      : shuffling ? '/api/archive/shuffle' : '/api/discovery';
-    const load = async () => {
-      try {
-        const response = await getResource(path);
-        if (!response.ok) throw new Error('Catalog unavailable');
-        const data = await response.json();
-        if (token !== request) return;
-        const results = data.results ?? [];
-        const isArchive = data.source === 'archive';
-        if (!query) {
-          if (shuffling && results.length > 1 && results.length === discovery?.length
-            && results.every(({ id }, i) => id === discovery[i].id)) results.push(results.shift());
-          discovery = results;
-          discoverySource = isArchive ? 'archive' : 'curated';
-          discoveryArchiveSource = data.info?.source ?? null;
-        }
-        renderCards(results, isArchive);
-        updateAttribution(isArchive, data.info?.source ?? null);
-        const matches = data.matches ?? results.length;
-        const pages = Math.min(maxPage, Math.max(1, Math.ceil(matches / 25)));
-        const resolvedPage = data.page ?? page;
-        updatePagination(Boolean(query), resolvedPage, pages, focusButton);
-        status.textContent = formatStatus(query, matches, results, resolvedPage, data.keyFallback);
-        if (scrollTop && collection) {
-          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-          collection.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-        }
-      } catch {
-        if (token === request) {
-          updatePagination(false, 1, 1);
-          status.textContent = 'Could not load scores. Try again.';
-        }
-      } finally {
-        if (token === request) shuffle.disabled = false;
-      }
-    };
-    if (query && debounce) pending = setTimeout(load, 160);
-    else load();
+    document.title = collection.title + ' · Chorale Online';
+    const banner = el('header', 'collection-banner');
+    banner.dataset.composer = collection.id;
+    banner.append(el('p', 'collection-category', collection.category), el('h1', '', collection.title),
+      el('p', 'collection-copy', collection.intro), el('p', 'collection-piece-count', collection.pieces.length + ' pieces'));
+    const readingOrder = el('div', 'discover-section-head');
+    const composer = new URLSearchParams({ composer: collection.composer });
+    readingOrder.append(el('h2', '', 'Reading order'),
+      link('discover-link', 'Browse all ' + collection.title.replace(/ Essentials$/, '') + ' scores ↗',
+        siteUrl('search', { params: composer })));
+    const rows = el('ol', 'discover-score-list');
+    details.replaceChildren(back, banner, readingOrder, rows);
+
+    function showPieces(availability) {
+      rows.replaceChildren(...collection.pieces.map((piece, index) => {
+        const archive = availability.get(piece.openmusic);
+        const fallback = new URLSearchParams({ q: piece.query ?? piece.work, composer: collection.composer });
+        return scoreRow({
+          title: piece.title, work: piece.work, subtitle: piece.instrument, start: index === 0,
+          scope: piece.score ? 'Reviewed excerpt' : archive ? (archive.available ? 'Archive score' : 'Catalog record') : '',
+          action: piece.score || archive?.available ? 'Open in Studio' : archive ? 'View record' : 'Find editions',
+          href: piece.score ? siteUrl('studio', { score: piece.score })
+            : archive ? siteUrl('studio', { archive: archive.id }) : siteUrl('search', { params: fallback }),
+        });
+      }));
+    }
+
+    showPieces(new Map());
+    availableRecords ??= getResource('/api/collections/availability').then(async (response) => {
+      if (!response.ok) return new Map();
+      const data = await response.json();
+      return new Map(data.results.map((record) => [record.id, record]));
+    }).catch(() => new Map());
+    const availability = await availableRecords;
+    if (request === token && availability.size) showPieces(availability);
   }
 
-  form.addEventListener('submit', (event) => { event.preventDefault(); show(false, false, 1); });
-  input.addEventListener('input', () => show(false, true, 1));
-  shuffle.addEventListener('click', () => show(true));
-  prevPage.addEventListener('click', () => {
-    if (currentPage > 1) show(false, false, currentPage - 1, true, prevPage);
+  for (const key of facetKeys) {
+    const menu = el('details', 'discover-facet');
+    menu.name = 'discovery-filters';
+    const summary = el('summary');
+    summary.append(facets[key], el('span', 'discover-chevron'));
+    const popover = el('div', 'discover-facet-options');
+    const filter = el('input', 'discover-option-search');
+    filter.type = 'search';
+    filter.placeholder = 'Find options';
+    filter.setAttribute('aria-label', 'Find ' + facets[key].toLowerCase() + ' options');
+    const choices = el('div', 'discover-facet-choices');
+    popover.append(filter, choices);
+    menu.append(summary, popover);
+    facetRoot.append(menu);
+    menus.set(key, { menu, summary, choices, filter });
+    filter.addEventListener('input', () => {
+      for (const label of choices.children) {
+        label.hidden = !label.textContent.toLowerCase().includes(filter.value.trim().toLowerCase());
+      }
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      event.preventDefault();
+      menu.open = false;
+      summary.focus();
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    for (const { menu } of menus.values()) {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    }
   });
-  nextPage.addEventListener('click', () => {
-    if (currentPage < totalPages) show(false, false, currentPage + 1, true, nextPage);
-  });
-  return () => show();
+
+  function updateChips() {
+    const { selected, query } = browseParams(params);
+    chips.replaceChildren();
+    function addChip(label, key) {
+      const button = el('button', 'discover-chip', label + ' ×');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Remove ' + (key === 'q' ? 'search text' : facets[key] + ' filter for ' + label));
+      button.addEventListener('click', () => {
+        const nextParams = new URLSearchParams(params);
+        nextParams.delete(key, label);
+        nextParams.delete('page');
+        searchWith(nextParams);
+        (menus.get(key)?.summary ?? input).focus();
+      });
+      chips.append(button);
+    }
+    if (query) addChip(query, 'q');
+    for (const key of facetKeys) {
+      for (const selectedValue of selected[key]) addChip(selectedValue, key);
+      menus.get(key).menu.toggleAttribute('data-active', selected[key].length > 0);
+    }
+    if (chips.childElementCount) chips.append(link('discover-link', 'Clear all', siteUrl('search')));
+    chips.hidden = !chips.childElementCount;
+  }
+
+  function updateOptions(options = {}) {
+    const { selected } = browseParams(params);
+    for (const [key, { choices, filter, summary }] of menus) {
+      const focused = choices.contains(document.activeElement) && document.activeElement.value;
+      const available = new Map((options[key] ?? []).map((item) => [item.label.toLowerCase(), item]));
+      for (const value of selected[key]) {
+        if (!available.has(value.toLowerCase())) available.set(value.toLowerCase(), { label: value, count: 0 });
+      }
+      const items = [...available.values()].sort((a, b) => a.label.localeCompare(b.label));
+      choices.replaceChildren();
+      for (const { label, count } of items) {
+        const row = el('label');
+        const option = el('input');
+        option.type = 'checkbox';
+        option.value = label;
+        option.checked = selected[key].some((value) => value.toLowerCase() === label.toLowerCase());
+        row.hidden = !label.toLowerCase().includes(filter.value.trim().toLowerCase());
+        option.addEventListener('change', () => {
+          const nextParams = searchInputParams();
+          for (const value of nextParams.getAll(key)) {
+            if (value.toLowerCase() === label.toLowerCase()) nextParams.delete(key, value);
+          }
+          if (option.checked) nextParams.append(key, label);
+          searchWith(nextParams);
+        });
+        const countLabel = el('span', 'discover-count', number(count));
+        countLabel.setAttribute('aria-hidden', 'true');
+        row.append(option, el('span', '', label), countLabel);
+        choices.append(row);
+        if (focused === label && !row.hidden) option.focus({ preventScroll: true });
+      }
+      if (!items.length) choices.append(el('p', 'discover-status', 'No options available'));
+      if (focused && !choices.contains(document.activeElement)) summary.focus({ preventScroll: true });
+    }
+  }
+
+  function searchInputParams() {
+    const nextParams = new URLSearchParams(params);
+    const query = input.value.trim();
+    if (query) nextParams.set('q', query);
+    else nextParams.delete('q');
+    nextParams.delete('page');
+    return nextParams;
+  }
+
+  function renderResults(data, searching) {
+    const reviewed = data.reviewed ?? [];
+    list.replaceChildren(...reviewed.map((score) => resultRow(score, 'curated')),
+      ...data.results.map((score) => resultRow(score, data.source)));
+    $('landingAttribution').hidden = data.source !== 'archive' || data.info?.source !== 'pdmx';
+    if (!searching) {
+      status.textContent = data.results.length ? '' : 'No scores are available.';
+      return;
+    }
+    const total = data.matches + (data.reviewedMatches ?? 0);
+    const pages = Math.min(maxPage, Math.max(1, Math.ceil(data.matches / browsePageSize)));
+    const count = total === 1 ? '1 score found' : number(total) + ' scores found';
+    status.textContent = !total ? 'No scores match your search.'
+      : !list.childElementCount ? 'No results on this page.'
+        : (data.keyFallback ? 'No exact key match. Showing the same note name and mode. ' : '') + count;
+    pagination.hidden = pages <= 1;
+    prev.disabled = data.page <= 1;
+    next.disabled = data.page >= pages;
+    $('landingPageLabel').textContent = number(data.page) + ' / ' + number(pages);
+    updateOptions(data.facets);
+    if (jumpToResults) {
+      jumpToResults = false;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  async function show(page, nextParams = new URLSearchParams(), shuffling = false) {
+    if (page === 'collections') {
+      jumpToResults = false;
+      return showCollection(nextParams);
+    }
+    const request = ++token;
+    const searching = page === 'search';
+    params = new URLSearchParams(searching ? nextParams : undefined);
+    input.value = browseParams(params).query;
+    $('landing').classList.toggle('discover-searching', searching);
+    $('discoverTitle').textContent = searching ? 'Search scores' : 'Chorale Online';
+    $('discoverIntro').hidden = searching;
+    $('featuredCollections').hidden = searching;
+    $('reviewedShortcut').hidden = searching;
+    heading.textContent = searching ? 'Scores' : 'Explore more scores';
+    shuffle.hidden = searching;
+    shuffle.disabled = shuffling;
+    pagination.hidden = true;
+    $('landingAttribution').hidden = true;
+    updateChips();
+
+    if (!searching) {
+      defaultFacets ??= getResource('/api/search?browse=1').then((response) => {
+        if (!response.ok) throw new Error('Filters unavailable');
+        return response.json();
+      }).catch(() => { defaultFacets = null; return {}; });
+      defaultFacets.then((data) => { if (request === token) updateOptions(data.facets); });
+      if (discovery && !shuffling) {
+        renderResults(discovery, false);
+        return;
+      }
+    }
+    list.replaceChildren();
+    status.textContent = searching ? 'Searching…' : 'Loading scores…';
+    const options = new URLSearchParams(params);
+    options.set('browse', '1');
+    try {
+      const response = await getResource(searching ? '/api/search?' + options
+        : shuffling ? '/api/archive/shuffle?limit=5' : '/api/discovery?limit=5');
+      if (!response.ok) throw new Error('Catalog unavailable');
+      const data = await response.json();
+      if (request !== token) return;
+      if (!searching) {
+        if (shuffling && data.results.length > 1 && data.results.length === discovery?.results.length
+          && data.results.every(({ id }, index) => id === discovery.results[index].id)) data.results.push(data.results.shift());
+        discovery = data;
+      }
+      renderResults(data, searching);
+    } catch {
+      if (request === token) {
+        status.textContent = 'Could not load scores. Try again.';
+        jumpToResults = false;
+      }
+    } finally {
+      if (request === token) shuffle.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', (event) => { event.preventDefault(); searchWith(searchInputParams()); });
+  shuffle.addEventListener('click', () => show('landing', undefined, true));
+  function movePage(offset) {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set('page', String(browseParams(params).page + offset));
+    jumpToResults = true;
+    searchWith(nextParams);
+  }
+  prev.addEventListener('click', () => movePage(-1));
+  next.addEventListener('click', () => movePage(1));
+  return show;
 }

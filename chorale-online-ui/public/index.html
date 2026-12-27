@@ -7,6 +7,7 @@
   <title>Chorale Online</title>
   <link rel="icon" href="/assets/chorale.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/discovery.css">
   <script src="/vendor/abcjs.js" defer></script>
   <script src="/app.mjs" type="module"></script>
 </head>
@@ -17,36 +18,58 @@
       <span>Chorale <small>Online</small></span>
     </a>
     <nav class="modes" aria-label="Main navigation">
+      <a href="/" data-page="landing">Discover</a>
+      <a href="/collections" data-page="collections">Collections</a>
       <a href="/studio" data-page="studio">Studio</a>
       <a href="/about" data-page="about">About</a>
     </nav>
     <button id="headerImport" class="button subtle header-import" data-icon="external" hidden>Use in Chorale</button>
   </header>
-  <main id="landing" class="landing" hidden>
-    <header class="landing-hero">
-      <h1>Chorale Online</h1>
-      <p>Public-domain sheet music to read and play.</p>
-      <form id="landingSearchForm" class="landing-search" role="search" aria-label="Score catalog">
+  <main id="landing" class="discovery-shell" hidden>
+    <header class="discover-hero">
+      <h1 id="discoverTitle" tabindex="-1">Chorale Online</h1>
+      <p id="discoverIntro">Public-domain sheet music to read and play.</p>
+      <form id="landingSearchForm" class="discover-search" action="/search" role="search" aria-label="Score catalog">
         <span class="landing-search-icon" data-icon="search"></span>
-        <input id="landingSearch" name="q" type="search" placeholder="Title or composer" aria-label="Search scores" autocomplete="off" spellcheck="false">
+        <input id="landingSearch" name="q" type="search" placeholder="Title, composer, or work number" aria-label="Search scores" autocomplete="off" spellcheck="false">
         <button class="button primary" type="submit">Search</button>
       </form>
-      <p class="landing-playable-link"><a href="/?view=library" data-page="library">Browse playable editions ↗</a></p>
+      <div id="discoverFacets" class="discover-facets" role="group" aria-label="Search filters"></div>
+      <div id="discoverChips" class="discover-chips" hidden></div>
     </header>
-    <section class="landing-collection" aria-labelledby="landingCollectionTitle">
-      <div class="landing-collection-head">
-        <h2 id="landingCollectionTitle" tabindex="-1">Discover scores</h2>
-        <button id="shuffleScores" class="button subtle" type="button" data-icon="shuffle">Shuffle</button>
+    <section id="featuredCollections" class="discover-featured" aria-labelledby="featuredTitle">
+      <div class="discover-section-head">
+        <h2 id="featuredTitle">Curated collections</h2>
+        <a class="discover-link" href="/collections" data-page="collections">View all collections <span aria-hidden="true">↗</span></a>
       </div>
-      <p id="landingStatus" class="landing-status" role="status"></p>
-      <ul id="landingScores" class="landing-scores"></ul>
+      <div id="featuredCards" class="collections-grid"></div>
+    </section>
+    <section id="discoverResults" class="discover-results" aria-labelledby="landingCollectionTitle">
+      <div class="discover-section-head">
+        <h2 id="landingCollectionTitle" tabindex="-1">Explore more scores</h2>
+        <button id="shuffleScores" class="button" type="button" data-icon="shuffle">Shuffle</button>
+      </div>
+      <p id="landingStatus" class="discover-status" role="status"></p>
+      <ul id="landingScores" class="discover-score-list"></ul>
       <div id="landingPagination" class="pagination landing-pagination" hidden>
         <button id="landingPrevPage" type="button" class="icon-button" data-icon="left" aria-label="Previous page"></button>
         <span id="landingPageLabel"></span>
         <button id="landingNextPage" type="button" class="icon-button" data-icon="right" aria-label="Next page"></button>
       </div>
-      <p id="landingAttribution" class="archive-attribution landing-attribution" hidden>Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick. <a href="https://doi.org/10.5281/zenodo.15571083" target="_blank" rel="noreferrer">PDMX v9</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Fields normalized for search.</p>
+      <p id="landingAttribution" class="archive-attribution" hidden>Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick. <a href="https://doi.org/10.5281/zenodo.15571083" target="_blank" rel="noreferrer">PDMX v9</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Fields normalized for search.</p>
+      <p id="reviewedShortcut" class="discover-reader-link"><a href="/?view=library" data-page="library">Browse reviewed editions ↗</a></p>
     </section>
+  </main>
+  <main id="collectionsPage" class="discovery-shell collections-page" hidden>
+    <section id="collectionsIndex" aria-labelledby="collectionsTitle">
+      <a class="discover-link" href="/" data-page="landing">← Discover</a>
+      <header class="collections-heading">
+        <h1 id="collectionsTitle" tabindex="-1">Collections</h1>
+        <p>Selected works with a suggested order for reading and playing.</p>
+      </header>
+      <div id="allCollectionCards" class="collections-grid"></div>
+    </section>
+    <article id="collectionDetail" hidden></article>
   </main>
   <main id="about" class="about" hidden>
     <article class="about-content">
@@ -64,20 +87,6 @@
       </section>
     </article>
   </main>
-  <template id="scoreCard">
-    <li>
-      <a class="score-card">
-        <div class="score-thumbnail"></div>
-        <div class="score-card-details">
-          <div class="score-card-copy">
-            <h3 class="score-card-title"></h3>
-            <p class="score-card-composer"></p>
-          </div>
-          <span class="score-card-open" aria-hidden="true">→</span>
-        </div>
-      </a>
-    </li>
-  </template>
   <div id="workspace" class="workspace" hidden>
     <aside class="left" aria-labelledby="railTitle">
       <div class="rail-heading"><h2 id="railTitle">Score library</h2><button id="closeCatalog" class="icon-button mobile" data-icon="close" aria-label="Close library"></button></div>
@@ -158,21 +167,32 @@
         </div>
         <div id="contextBody" class="context-body"></div>
       </div>
-      <section id="editorPanel" class="editor-panel" hidden>
-        <div class="context-top">
-          <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC editor</h2></div>
-          <p>Edit ABC and preview the score as you type. Drafts are saved in this browser.</p>
+      <div id="studioPanel" hidden>
+        <div id="studioTabs" class="segments context-tabs" role="tablist" aria-label="Studio details">
+          <button id="studioEditorTab" class="on" type="button" role="tab" aria-selected="true" aria-controls="editorPanel">Editor</button>
+          <button id="studioAboutTab" type="button" role="tab" aria-selected="false" aria-controls="studioAbout" tabindex="-1">About</button>
         </div>
-        <div class="editor-toolbar">
-          <button id="newDraft" class="button subtle" data-icon="plus">New draft</button>
-          <button id="openAbc" class="button subtle" data-icon="folder">Open ABC</button>
-          <input type="file" id="abcFile" accept=".abc,.txt,text/plain" hidden>
-        </div>
-        <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
-        <p id="editorStatus" class="editor-status" role="status"></p>
-        <p id="draftStorageStatus" class="editor-status error" role="status" hidden></p>
-        <button id="convertXml" class="button primary wide" data-icon="download">Convert to MusicXML</button>
-      </section>
+        <section id="editorPanel" class="editor-panel" role="tabpanel" aria-labelledby="studioEditorTab">
+          <div class="context-top">
+            <div class="context-title"><span class="context-icon" data-icon="code"></span><h2>ABC editor</h2></div>
+            <p>Edit ABC and preview the score as you type. Drafts are saved in this browser.</p>
+          </div>
+          <div class="editor-toolbar">
+            <button id="newDraft" class="button subtle" data-icon="plus">New draft</button>
+            <button id="openAbc" class="button subtle" data-icon="folder">Open ABC</button>
+            <input type="file" id="abcFile" accept=".abc,.txt,text/plain" hidden>
+          </div>
+          <textarea id="abcEditor" aria-label="ABC notation" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste ABC notation here…"></textarea>
+          <p id="editorStatus" class="editor-status" role="status"></p>
+          <p id="draftStorageStatus" class="editor-status error" role="status" hidden></p>
+          <button id="convertXml" class="button primary wide" data-icon="download">Convert to MusicXML</button>
+        </section>
+        <section id="studioAbout" class="context-body studio-metadata" role="tabpanel" aria-labelledby="studioAboutTab" tabindex="0" hidden>
+          <h2>Source &amp; metadata</h2>
+          <p id="studioSourceEmpty" hidden>No import source was recorded for this draft.</p>
+          <dl id="studioSourceFields"></dl>
+        </section>
+      </div>
     </aside>
   </div>
   <footer id="dock" class="dock" aria-label="Playback" hidden>

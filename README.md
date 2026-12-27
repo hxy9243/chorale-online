@@ -18,11 +18,13 @@ npm start
 
 Open [the local website](http://127.0.0.1:4178/). Set PORT to use a different local port. The preview binds to loopback.
 
-The landing page is at `/`, About is at `/about`, and Studio is at `/studio`. Score links use `/?score=…`. For static hosting, serve `chorale-online-ui/public/index.html` for `/about` and `/studio` in addition to `/`.
+Discover is at `/`, with `/search`, `/collections`, and collection pages such as `/collections/bach`. About is at `/about`, and Studio is at `/studio`. Reader links use `/?score=…`. On a static host, serve `chorale-online-ui/public/index.html` for these page routes.
 
 ## Landing page catalog
 
-The home page searches the reviewed scores through `GET /api/search?q=...` and loads up to eight shuffled scores through `GET /api/discovery`. Both endpoints use `chorale-online-ui/public/catalog.json` as their local data source. The thumbnails come from the same ABC files the reader opens in a new tab. The standalone preview and static hosting use the same catalog when served without the Node API.
+Discover features Bach and Chopin. Collections also lists Mozart, Beethoven, and Debussy, with a suggested reading order for each. Entries link to a reviewed excerpt, an identified record in the local OpenMusic archive, or a search for editions of that work.
+
+Search combines title, composer, or work number with Instrument, Composer, Genre & form, and Era filters. Results distinguish reviewed excerpts, archive scores, and catalog records. The filters and page number are shareable in the URL. With no archive connected, search uses `chorale-online-ui/public/catalog.json`.
 
 ## Add an archive
 

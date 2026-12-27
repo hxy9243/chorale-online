@@ -4,9 +4,10 @@ Build a standalone score library with a landing page, an About page, a reader, a
 
 ## Browse and study
 
-- Center the Chorale Online title above a catalog search. Offer a shuffled grid of reviewed excerpts with thumbnails rendered from their notation.
-- Search by work, composer, identifier, or instrument. Support accent-insensitive search. Clicking a landing-page score navigates to `/studio` (`/studio?score=<id>` for reviewed editions or `/studio?archive=<id>` for archive records), imports it into the browser's personal library, and opens it immediately.
-- Keep Chorale Online on the left of the header and center Studio and About. Give the landing page, Studio, and About their own paths.
+- Center the Chorale Online title above the search bar on a warm paper surface. Feature two square collection cards above shuffled picks.
+- Give Collections an index and shareable pages for Bach, Chopin, Mozart, Beethoven, and Debussy. Show the suggested reading order and link each work to an identified edition or a search for editions.
+- Search text by title, composer, or work number. Combine it with instrument, composer, genre and form, or era filters. Keep active filters and pagination in the URL. Score links open `/studio?score=<id>` for reviewed excerpts and `/studio?archive=<id>` for archive items.
+- Keep Chorale Online on the left of the header and link to Discover, Collections, Studio, and About.
 - Save bookmarked catalog scores and edited or imported ABC drafts in the current browser. Show both collections in Studio.
 - Put search and results on the left, the score on a warm white page in the center, and annotations or edition details in the right rail. Bring search and notes into the normal reading order on a narrow screen.
 - Keep playback in a persistent bottom dock. Vermilion is playback. Blue identifies measure selection and annotation context. Use Instrument Serif, DM Sans and DM Mono, carried over from Chorale.

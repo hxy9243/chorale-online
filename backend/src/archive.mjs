@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { clampLimit } from 'chorale-online-ui/catalog';
+import { browseRecords } from 'chorale-online-ui/discovery-search';
 
 export const archiveExpression = (query) =>
   (query.slice(0, 220).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [])
@@ -19,8 +20,15 @@ export function openArchive(path) {
   const byRowId = db.prepare('SELECT * FROM score WHERE rowid = ?');
   const random = db.prepare('SELECT * FROM score ORDER BY random() LIMIT ?');
   const byId = db.prepare('SELECT * FROM score WHERE id = ?');
+  const browseAll = db.prepare('SELECT * FROM score ORDER BY rowid');
+  const browseMatches = db.prepare(`SELECT score.* FROM search JOIN score ON score.rowid = search.rowid
+    WHERE search MATCH ? ORDER BY rank, search.rowid`);
   return {
     info,
+    browse(params) {
+      const expression = archiveExpression(params.get('q') ?? '');
+      return browseRecords(expression ? browseMatches.iterate(expression) : browseAll.iterate(), params, Boolean(expression));
+    },
     search(query, page) {
       const expression = archiveExpression(query);
       if (!expression) return { results: [], matches: 0 };

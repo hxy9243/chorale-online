@@ -30,7 +30,7 @@ def records(reader):
         flag = field(row, "license_conflict").lower()
         conflict = flag if flag in {"true", "false"} else "unknown"
         tag = hashlib.sha256(f"{args.source}/{number}".encode()).hexdigest()[:16]
-        yield (tag, title or "Untitled score", composer, instruments, year, key, conflict)
+        yield (tag, title or "Untitled score", composer, instruments, year, key, conflict, field(row, "era"))
 
 args.output.parent.mkdir(parents=True, exist_ok=True)
 with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as scratch:
@@ -44,7 +44,7 @@ try:
             db.executescript("""
                 CREATE TABLE score (
                     id TEXT UNIQUE, title TEXT, composer TEXT, instruments TEXT,
-                    year TEXT, musical_key TEXT, license_conflict TEXT
+                    year TEXT, musical_key TEXT, license_conflict TEXT, era TEXT
                 );
                 CREATE VIRTUAL TABLE search USING fts5(
                     title, composer, instruments, year, content='score', content_rowid='rowid',
@@ -52,7 +52,7 @@ try:
                 );
                 CREATE TABLE details (source TEXT, count INTEGER);
             """)
-            db.executemany("INSERT INTO score VALUES (?,?,?,?,?,?,?)", records(reader))
+            db.executemany("INSERT INTO score VALUES (?,?,?,?,?,?,?,?)", records(reader))
             db.execute("INSERT INTO search(search) VALUES ('rebuild')")
             count = db.execute("SELECT count(*) FROM score").fetchone()[0]
             if count == 0:

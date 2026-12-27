@@ -31,14 +31,17 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     const enrichment = join(path, 'classical.csv');
     const header = 'sheet_key,path,title,composer,keys,instruments\n';
     await writeFile(enrichment, 'sheet_key,composer_canonical,era\nflat,Frédéric Chopin,Romantic\n');
-    await writeFile(scores, header + [
+    await writeFile(scores, header.trimEnd() + ',source_name,source_format,source_url\n' + [
       'flat,/local/file.mxl,Nocturne Op.9 No.2,Chopin,Eb,Piano',
       'neighbor,/local/file2.mxl,Nocturne Op.9 No.20,Chopin,E,Piano',
       'other,/local/file3.mxl,Nocturne Op.29 No.2,Chopin,E,Piano',
       'repeat,local,Polonaise Polonaise,Chopin,,Piano',
       'once,local,Polonaise Study,Chopin,,Piano',
       ...Array.from({ length: 26 }, (_, index) => `bach${index},local,Prélude ${index},Bach,C,Piano`),
-    ].join('\n'));
+    ].map((row, index) => row + ([
+      ',Study archive,MusicXML,https://example.org/edition',
+      ',Study archive,MusicXML,file:///local/file2.mxl',
+    ][index] ?? ',,,')).join('\n'));
 
     const archive = postgresArchive(pool);
     const options = { path: scores, source: 'openmusic', enrichmentPath: enrichment };
@@ -70,6 +73,22 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     const fetched = await archive.get(result.id);
     assert.equal(fetched.result.id, result.id);
     assert.equal(fetched.result.composer, 'Frédéric Chopin');
+    assert.deepEqual(fetched.result.attribution, {
+      name: 'Study archive', format: 'MusicXML', url: 'https://example.org/edition',
+    });
+    const neighbor = (await archive.find('chopin op9no20', 1)).results[0];
+    assert.deepEqual((await archive.get(neighbor.id)).result.attribution, { name: 'Study archive', format: 'MusicXML' });
+    const browsed = await archive.browse(new URLSearchParams({
+      instrument: 'Solo piano', composer: 'Frédéric Chopin', form: 'Nocturne', era: 'Romantic',
+    }));
+    assert.equal(browsed.matches, 1);
+    assert.equal(browsed.results[0].id, result.id);
+    assert.equal(browsed.results[0].available, false);
+    assert.equal(browsed.facets.instrument.find(({ label }) => label === 'Piano').count, 1);
+    assert.deepEqual((await archive.availability([result.id])).results, [{ id: result.id, available: false }]);
+    const filteredFallback = await archive.browse(new URLSearchParams('q=chopin+E+maj+op9no2&form=Nocturne'));
+    assert.equal(filteredFallback.keyFallback, true);
+    assert.equal(filteredFallback.results[0].id, result.id);
     assert.equal((await archive.get('missing-id')).result, null);
 
     // Confirm TABLESAMPLE fallback works on legacy schemas without row_num and >1000 rows.
@@ -86,6 +105,8 @@ test('imports and ranks PostgreSQL catalog records with key fallback and atomic 
     const legacySample = await archive.random(8);
     assert.equal(legacySample.results.length, 8);
     assert.equal(new Set(legacySample.results.map(({ id }) => id)).size, 8);
+    await client.query('ALTER TABLE archive_score DROP COLUMN attribution');
+    assert.equal((await archive.get(legacySample.results[0].id)).result.attribution, null);
 
     // Verify missing-table (42P01) handling across find, random, and get.
     await client.query('DROP TABLE archive_score_file, archive_info, archive_term, archive_score');
