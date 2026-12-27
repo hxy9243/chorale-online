@@ -39,8 +39,8 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 | Source | Repository | Format | License | Attribution / Requirements | Ingestion Status |
 | --- | --- | --- | --- | --- | --- |
 | **DCMLab/bach_chorales** | `github.com/DCMLab/bach_chorales` | `.mscx` / TSV → `.mxl` | **CC0 1.0** (verified in `README.md` and `.zenodo.json`) | Public domain dedication; note README warns Capella→MuseScore conversion introduced incorrect accidentals requiring future pitch-class verification | **Imported (361/361 `.mxl`)** |
-| **OpenScore Lieder** | `github.com/OpenScore/Lieder` (~309 MB) | `.mscx` / `.mscz` → `.mxl` | **CC0 1.0** (GitHub SPDX verified) | Public domain dedication (~1,300–1,500 19th-c. art songs); credit OpenScore | Candidate (convert via `import:corpus` + MuseScore 4) |
-| **OpenScore String Quartets** | `github.com/OpenScore/StringQuartets` (~591 MB) | `.mscx` / `.mscz` → `.mxl` | **CC0 1.0** (GitHub SPDX verified) | Public domain dedication (~700 movements); credit OpenScore | Candidate (convert via `import:corpus` + MuseScore 4) |
+| **OpenScore Lieder** | `github.com/OpenScore/Lieder` | `.mxl` (verified pre-exported) | **CC0 1.0** (verified in `LICENSE.txt`) | Public domain dedication; credit OpenScore Lieder Corpus | **Imported (1,462/1,462 `.mxl`)** |
+| **OpenScore String Quartets** | `github.com/OpenScore/StringQuartets` | `.mxl` (verified pre-exported) | **CC0 1.0** (verified in `LICENSE.txt`) | Public domain dedication; credit OpenScore String Quartets Corpus | **Imported (196/196 `.mxl`)** |
 | **When-in-Rome** | `github.com/MarkGotham/When-in-Rome` (~193 MB) | `.mxl` / `.musicxml` + RomanText | **Per-subcorpus** (no top-level repo license; mostly CC BY / CC BY-SA 4.0 / CC0) | Must verify **per-subcorpus** license file before import; preserve attribution & share-alike terms | Candidate / selected verified subcorpora |
 | **ASAP Dataset** | `github.com/fosfrancesco/asap-dataset` | MusicXML + MIDI | Open research / CC variants (**verify per file**) | Verify component/file terms before redistribution; keep aligned performance attribution | Deferred pending per-file audit |
 | **music21 Corpus** | `github.com/cuthbertLab/music21` | MusicXML / `**kern` | Code: BSD; corpus: mostly PD + encoder permission | Verify per-subcorpus encoder permissions before redistributing | Deferred pending per-subcorpus audit |
@@ -64,14 +64,31 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 - **IMSLP bulk ingestion:** Public-domain PDF scans with sparse MusicXML and no unrestricted bulk API; curate individual editions only.
 - **Mutopia Project bulk ingestion:** Native LilyPond source makes bulk conversion to ABC/MusicXML noisy; curate individually only.
 
-## Local PostgreSQL Snapshot (Dec 26, 2026)
+## Lineage & Provenance Schema
+
+`archive_score` tracks full upstream provenance for every imported score (added idempotently via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`):
+
+- `source`: Corpus identifier (`dcml-bach-chorales`, `openscore-lieder`, `openscore-string-quartets`, etc.)
+- `license`: SPDX license identifier (`CC0-1.0`)
+- `source_url`: Upstream repository URL
+- `source_ref`: Exact Git commit SHA at import time
+- `source_path`: Relative file path inside the upstream repository
+- `license_url`: Canonical license URL
+- `attribution`: Required or recommended attribution note
+- `imported_at`: Timestamp (`timestamptz`) when the record/lineage was imported
+
+`archive_info.source` allows `'openmusic'`, `'pdmx'`, `'mixed'`, and `'curated'`.
+
+## Local PostgreSQL Snapshot (Dec 26, 2026 — Verified CC0 Archive)
 
 Database: `chorale_online` on `127.0.0.1:55432` (PostgreSQL 17).
 
-- **Purged (`license_conflict = 'true'`):** `0` (existing `openmusic/data/metadata.csv` has no `license_conflict` column, so all 254,035 legacy rows are tagged `'unknown'`).
-- **Kept (`openmusic`, `license_conflict = 'unknown'`):** `254,035` metadata rows; `254,034` `.mxl` blobs (`22` cached ABCs) preserved in `archive_score_file` (blocked from serving on `GET /api/archive/:id/abc` because `getFile` strictly enforces `license_conflict = 'false'`).
-- **Newly imported (`dcml-bach-chorales`, `license_conflict = 'false'`, `CC0-1.0`):** `361` scanned, `361` converted via headless MuseScore 4.7.4, `361` upserted into `archive_score`, `361` `.mxl` blobs stored in `archive_score_file` (`0` failed, `0` skipped).
-- **Recomputed index stats:** `archive_info.count = 254,396`, `archive_info.average_length = 10.705809053601472`, `archive_term = 77,107` terms.
-- **Repeatable command:** `npm --prefix backend run import:corpus -- --dir <path> --subdir <subpath> --source <name> --license <spdx> --verify-license-file <relpath>`.
+- **Purged stale rows (`source = 'openmusic'`, `license_conflict IN ('unknown', 'true')`):** `254,034` rows from `archive_score` and `254,034` matching rows from `archive_score_file` deleted inside a single transaction.
+- **Active verified CC0 corpora (`license_conflict = 'false'`, `CC0-1.0`):**
+  - **`dcml-bach-chorales`**: `361/361` `.mxl` blobs (`0` failed, `0` skipped) · `github.com/DCMLab/bach_chorales` · commit `b8169ca06d9e183c59f317cce3b3b1e369f70d78` · full lineage backfilled for all `361/361` rows.
+  - **`openscore-lieder`**: `1,462/1,462` `.mxl` blobs (`0` failed, `0` skipped oversize) · `github.com/OpenScore/Lieder` · commit `38c5db510224d9facdc4b08d741fc788cfb58ea8` · `LICENSE.txt` verified `CC0 1.0 Universal` · `0` empty composers after XML metadata extraction.
+  - **`openscore-string-quartets`**: `196/196` `.mxl` blobs (`0` failed, `0` skipped oversize) · `github.com/OpenScore/StringQuartets` · commit `2614b0b2958dd1ce3f52e172a43e5f4d0e29570f` · `LICENSE.txt` verified `CC0 1.0 Universal`.
+- **Recomputed index stats:** `archive_info.source = 'mixed'`, `archive_info.count = 2,019`, `archive_info.average_length = 28.899950470529966`. All `row_num` values are compacted densely `1..2019`.
+- **Repeatable command:** `npm --prefix backend run import:corpus -- --dir <path> --subdir <subpath> --extensions .mxl --source <name> --license <spdx> --source-url <url> --license-url <url> --attribution <text> --verify-license-file <relpath>`.
 
-Note: `archive_score` now includes `source` and `license` columns (`NOT NULL DEFAULT ''`), and `import-archive.mjs` preserves matching `archive_score_file` rows by default unless `--replace-files` is explicitly passed.
+Note: `archive_score` includes `source`, `license`, `source_url`, `source_ref`, `source_path`, `license_url`, `attribution`, and `imported_at`, and `import-archive.mjs` preserves matching `archive_score_file` rows by default unless `--replace-files` is explicitly passed.

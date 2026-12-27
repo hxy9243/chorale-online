@@ -121,6 +121,116 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { node.hidden = true; }, 3600);
 }
+function safeHttpUrl(value) {
+  if (!value || typeof value !== 'string') return '';
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+}
+function sourceLabel(item) {
+  if (!item) return '';
+  if (item.source === 'dcml-bach-chorales') return 'DCMLab/bach_chorales';
+  if (item.source === 'openscore-lieder') return 'OpenScore Lieder';
+  if (item.source === 'openscore-string-quartets') return 'OpenScore String Quartets';
+  if (item.source === 'pdmx') return 'PDMX';
+  if (item.source === 'openmusic') return 'OpenMusic';
+  if (safeHttpUrl(item.source)) {
+    try { return new URL(item.source).hostname.replace(/^www\./, ''); } catch { /* fall through */ }
+  }
+  return item.source || '';
+}
+function licenseBadge(item) {
+  const label = item?.license || '';
+  if (!label) return null;
+  const url = safeHttpUrl(item.license_url);
+  if (url) {
+    const link = h('a', 'license-badge', label);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    return link;
+  }
+  return h('span', 'license-badge', label);
+}
+function appendLineageRows(dl, item) {
+  if (!item) return false;
+  let added = false;
+  const addRow = (label, valueNode) => {
+    dl.append(h('dt', '', label));
+    const dd = h('dd');
+    if (typeof valueNode === 'string') dd.textContent = valueNode;
+    else dd.append(valueNode);
+    dl.append(dd);
+    added = true;
+  };
+  const srcName = sourceLabel(item);
+  if (srcName) addRow('Source', srcName);
+  const badge = licenseBadge(item);
+  if (badge) addRow('License', badge);
+  const repoUrl = safeHttpUrl(item.source_url || (safeHttpUrl(item.source) ? item.source : ''));
+  if (repoUrl) {
+    const link = h('a', '', repoUrl.replace(/^https?:\/\//, ''));
+    link.href = repoUrl;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    addRow('Upstream', link);
+  }
+  if (item.source_ref) {
+    const refText = item.source_ref.length > 12 ? item.source_ref.slice(0, 12) : item.source_ref;
+    const refNode = h('span', 'lineage-ref', refText);
+    refNode.title = item.source_ref;
+    addRow('Commit / ref', refNode);
+  }
+  if (item.source_path) {
+    addRow('File path', h('span', 'lineage-ref', item.source_path));
+  }
+  if (item.attribution) addRow('Attribution', item.attribution);
+  if (item.imported_at) {
+    const d = new Date(item.imported_at);
+    if (!Number.isNaN(d.getTime())) addRow('Imported', d.toISOString().slice(0, 10));
+  }
+  return added;
+}
+function activeStudioLineage() {
+  if (state.studioOrigin) return state.studioOrigin;
+  if (state.archiveDetail) return state.archiveDetail;
+  if (state.studioDraft?.lineage) return state.studioDraft.lineage;
+  if (state.studioDraft?.archive) return findArchiveRecord(state.studioDraft.archive);
+  return null;
+}
+function updateStudioLineage() {
+  const details = $('studioLineage');
+  const summary = $('studioLineageSummary');
+  const body = $('studioLineageBody');
+  if (state.mode !== 'studio' || state.archiveDetail) {
+    details.hidden = true;
+    return;
+  }
+  const item = activeStudioLineage();
+  const hasLineage = item && (item.source || item.source_url || item.license || item.source_path || item.attribution);
+  summary.replaceChildren();
+  body.replaceChildren();
+  if (!hasLineage) {
+    summary.append(h('span', '', 'Local draft'));
+    body.append(h('dt', '', 'Source'), h('dd', '', 'Created or imported in this browser. No upstream archive lineage recorded.'));
+    details.open = false;
+    details.hidden = false;
+    return;
+  }
+  summary.append(h('span', '', sourceLabel(item) || 'Archive source'));
+  const badge = licenseBadge(item);
+  if (badge) summary.append(badge);
+  if (item.source_ref) {
+    const ref = h('span', 'lineage-ref', item.source_ref.slice(0, 7));
+    ref.title = item.source_ref;
+    summary.append(ref);
+  }
+  appendLineageRows(body, item);
+  details.hidden = false;
+}
 function labelFor(work) {
   return [work.composer, work.work ?? work.musical_key, work.instruments].filter(Boolean).join(' · ');
 }
@@ -358,8 +468,13 @@ function mainHeading(work) {
   if (origin) $('studioScoreLink').href = siteUrl('library', { score: origin.id });
   $('scoreEdition').replaceChildren(h('span', '', studio ? 'ABC preview' : 'Score excerpt'),
     h('span', '', studio ? 'Browser draft' : work.scope));
-  $('paperFoot').replaceChildren(h('span', '', studio ? 'ABC notation' : work.edition),
-    h('span', '', studio ? 'Chorale Online' : 'Public domain'));
+  const lineage = studio ? activeStudioLineage() : work;
+  const footSource = studio
+    ? ([sourceLabel(lineage), lineage?.license].filter(Boolean).join(' · ') || 'Local draft')
+    : (work.edition || sourceLabel(work));
+  const footRight = studio ? 'Chorale Online' : (work.license || 'Public domain');
+  $('paperFoot').replaceChildren(h('span', '', footSource), h('span', '', footRight));
+  updateStudioLineage();
 }
 
 function context() {
@@ -375,11 +490,12 @@ function context() {
   if (!work) return;
   if (state.tab === 'edition') {
     const info = h('dl');
-    for (const [key, value] of [['Edition', work.edition], ['Excerpt', work.scope], ['Status', 'Public-domain historical edition']]) {
-      info.append(h('dt', '', key), h('dd', '', value));
+    for (const [key, value] of [['Edition', work.edition], ['Excerpt', work.scope], ['Status', work.license || 'Public-domain historical edition']]) {
+      if (value) info.append(h('dt', '', key), h('dd', '', value));
     }
+    appendLineageRows(info, work);
     const link = h('a', 'edition-link', 'View source edition ↗');
-    link.href = work.source;
+    link.href = safeHttpUrl(work.source_url || work.source) || '#';
     link.target = '_blank';
     link.rel = 'noreferrer';
     node.append(info, link);
@@ -418,6 +534,7 @@ function renderArchiveDetail(item, inStudio = false) {
   ]) {
     if (value) details.append(h('dt', '', label), h('dd', '', value));
   }
+  appendLineageRows(details, item);
   root.append(details);
   if (inStudio) {
     const actions = h('div', 'archive-detail-actions');
@@ -1060,6 +1177,16 @@ async function openLocation() {
               archive: record.id,
               name: record.title,
               abc,
+              lineage: {
+                source: record.source,
+                license: record.license,
+                source_url: record.source_url,
+                source_ref: record.source_ref,
+                source_path: record.source_path,
+                license_url: record.license_url,
+                attribution: record.attribution,
+                imported_at: record.imported_at,
+              },
               updated: Date.now(),
               provenance: archiveSource(record, null, true),
             };
