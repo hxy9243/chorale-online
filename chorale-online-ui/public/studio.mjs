@@ -6,6 +6,7 @@ import {
   animateHorizontalScrollTo, attachSheetWheelZoom, beginPanelResize,
   calculateCenterScrollLeft, clampSheetZoom,
 } from './vendor/chorale-workspace/workspace.mjs';
+import { DEFAULT_TEMPO_BPM } from './music.mjs';
 import { contextPoint, isContextKey } from './studio-menu.mjs';
 import { createStudioPaneGrid, createStudioTabDrag } from './studio-panes.mjs';
 
@@ -496,7 +497,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     $('studioComposer').textContent = score.composer || 'Add composer';
     $('studioSheetKey').textContent = metadata.key || 'C';
     $('studioSheetMeter').textContent = metadata.meter || '4/4';
-    $('studioSheetTempo').textContent = metadata.tempoText || `♩ = ${metadata.tempoBpm ?? 120}`;
+    $('studioSheetTempo').textContent = metadata.tempoText || `♩ = ${metadata.tempoBpm ?? DEFAULT_TEMPO_BPM}`;
     $('studioSheetHeading').hidden = !active || !score.source.trim();
     for (const button of document.querySelectorAll('[data-metadata]')) button.disabled = !score.source.trim();
     if (active && layout.panes.includes('editor') && !rawSource) renderMeasures();
@@ -812,7 +813,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     const field = button.dataset.metadata;
     activeMetadataField = field;
     $('studioMetadataLabel').textContent = fields[field].label;
-    $('studioMetadataValue').value = field === 'tempo' ? String(metadata.tempoBpm ?? 120)
+    $('studioMetadataValue').value = field === 'tempo' ? String(metadata.tempoBpm ?? DEFAULT_TEMPO_BPM)
       : metadata[field] ?? (field === 'title' ? score.title : '');
     $('studioMetadataError').textContent = '';
     $('studioMetadataDialog').showModal();
