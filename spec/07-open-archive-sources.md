@@ -30,9 +30,10 @@ Located in `chorale-online-ui/public/catalog.json` and pinned by SHA-256 digest 
 ### 2. Existing OpenMusic / PDMX Archive (`openmusic` / `pdmx`)
 
 - **Upstream:** [PDMX v9 on Zenodo](https://zenodo.org/records/15571083) (`pnlong/PDMX`, CC BY 4.0 dataset metadata; 254,077 total scores, 254,035 compiled `.mxl` files).
-- **Local derivative CSV:** `openmusic/data/metadata.csv` contains 254,035 rows with embedded `<rights>` text only and **no `license_conflict` column**. Under our strict policy, all rows imported from this CSV are tagged `license_conflict = 'unknown'`.
-- **Conflict exclusion:** When importing from official PDMX CSVs (`--source pdmx`), the 31,221 uploads with `license_conflict = 'true'` are strictly excluded; only the `no_license_conflict` subset (222,856 scores) is eligible for `license_conflict = 'false'` score-file serving.
-- **Attribution:** Credit PDMX / OpenMusic when displaying or exporting records; never expose raw filesystem paths, `sheet_key`, or upstream score URLs.
+- **Local derivative CSV:** `openmusic/data/metadata.csv` contains 254,035 rows with embedded `<rights>` text only and **no `license_conflict` column**. Under our strict policy, rows imported solely from that derivative CSV remain tagged `license_conflict = 'unknown'` and blocked from serving.
+- **Verified `PDMX.csv` cross-reference workflow (Active):** Download the official **`PDMX.csv`** (225.4 MB / 215 MiB from Zenodo record `15571083` — no need to re-download the 1.9 GB `mxl.tar.gz` when local `openmusic/mxl/` is already present). Join on normalized relative `.mxl` path (`mxl/<dir>/<subd>/<Qm...>.mxl`), enrich metadata (`musical_key`, `instruments`, `year`, `time_signatures`, `movement_title`) from `openmusic/data/metadata.csv`, strictly exclude `license_conflict = 'true'` (31,221 rows), normalize approved licenses (`publicdomain` → `PDM-1.0`, `cc-zero` → `CC0-1.0`, `cc-by` → `CC-BY-4.0`, `cc-by-sa` → `CC-BY-SA-4.0`), and merge **additively** into Postgres so all curated CC corpora remain intact.
+- **Conflict exclusion:** All 31,221 uploads with `license_conflict = 'true'` are strictly excluded. Note that `import-archive.mjs` replaces non-matching rows by default; use `backend/scripts/import-pdmx-verified.mjs` for additive PDMX imports alongside curated CC corpora.
+- **Attribution:** Credit PDMX v9 (`https://zenodo.org/records/15571083`) and the upstream upload license (`PDM-1.0` / `CC0-1.0`) when displaying or exporting records; never expose raw filesystem paths, `sheet_key`, or upstream score URLs.
 
 ### 3. Approved Open & Creative Commons Symbolic Corpora (MusicXML & MuseScore → `.mxl`)
 
@@ -73,7 +74,7 @@ Owner policy: Chorale Online remains free and open-source, so **Creative Commons
 
 ## Remaining Repertoire Gaps
 
-- **Chopin Nocturne Op. 9 No. 1**: **Not yet present** in any verified CC/PD symbolic corpus audited here (`asap-dataset` has no Chopin Nocturnes; `When-in-Rome` has Chopin Études Op. 10 No. 1/12 & Prelude Op. 28 No. 20; `DCMLab/chopin_mazurkas` has Mazurkas only; `musetrainer/library` is unlicensed and skipped).
+- **Chopin Nocturnes:** Now covered via verified PDMX v9 `no_license_conflict` uploads (**36** playable scores matching `nocturn` in Postgres; **38** matched during ingest including subtitle/composer tokens — covering Op. 9 No. 1, Op. 9 No. 2, Op. 15 No. 2, Op. 27 No. 2, Op. 48 No. 1, Op. 55 No. 2, Op. 72 No. 1, and No. 20 C♯ minor). Conflicting editions (such as the Paderewski 1938 and Urtext C minor posth. uploads flagged `license_conflict = 'true'`) remain excluded. Per-score edition/arrangement curation is still recommended before featuring individual uploads on Discover.
 - **Bach Well-Tempered Clavier (BWV 846–893)**: **39/48 distinct BWV numbers present (82 playable scores)** — all 24/24 Book I Preludes (via When-in-Rome), 14/24 Book I Fugues (via ASAP), and 15/24 Book II Prelude+Fugue pairs (via ASAP). Missing BWVs: `871, 872, 877, 878, 879, 881, 882, 886, 890` (plus 10 Book I Fugues).
 - **Bach Goldberg Variations (BWV 988)**: **Not yet present** — no direct, ungated CC0 `.mscz`/`.mscx`/`.mxl` source found; LilyPond `.ly` → `.mxl` conversion remains a future path for `ksnortum/bach-goldberg` (CC BY-SA 4.0).
 
@@ -102,6 +103,51 @@ Corpora tagged `CC-BY-NC-SA-4.0` (`asap-dataset`, `dcml-beethoven-sonatas`, `dcm
 - `imported_at`: Timestamp (`timestamptz`) when the record/lineage was imported
 
 `archive_info.source` allows `'openmusic'`, `'pdmx'`, `'mixed'`, and `'curated'`.
+
+## Local PostgreSQL Snapshot (Dec 28, 2026 — Verified CC + PDMX v9 Archive)
+
+Database: `chorale_online` on `127.0.0.1:55432` (PostgreSQL 17).
+
+- **PDMX v9 cross-reference & additive import (`backend/scripts/import-pdmx-verified.mjs`):**
+  1. Downloaded official `PDMX.csv` (`225,399,738` bytes, `254,077` rows) from `https://zenodo.org/api/records/15571083/files/PDMX.csv/content` (keep outside git).
+  2. Verified dry-run audit against `/home/kevin/Workspace/openmusic/data/metadata.csv` and `/home/kevin/Workspace/openmusic/mxl/`:
+     - `totalRows`: `254,077`
+     - `skippedConflict` (`license_conflict = 'true'`): `31,221`
+     - `skippedUnsupportedLicense`: `0`
+     - `skippedMissingMxl`: `36`
+     - `skippedOversize` (> 2 MB): `0`
+     - `eligibleRows`: `222,820` (`PDM-1.0`: `189,704`; `CC0-1.0`: `33,116`)
+     - `chopinTotal`: `248` (`202` eligible) · `chopinNocturnesTotal`: `46` (`38` eligible during ingest; `36` matching `nocturn` in SQL search)
+  3. Ran additive import preserving all `2,490` existing curated CC corpus scores and inserting `222,820 / 222,820` PDMX `.mxl` binaries.
+- **Active verified database totals (`license_conflict = 'false'` for `225,310 / 225,310` rows):**
+  - **`pdmx`** (`PDM-1.0`): `189,704` `.mxl` · `zenodo.org/records/15571083` (`pdmx-v9`)
+  - **`pdmx`** (`CC0-1.0`): `33,116` `.mxl` · `zenodo.org/records/15571083` (`pdmx-v9`)
+  - **`openscore-lieder`** (`CC0-1.0`): `1,462` `.mxl`
+  - **`dcml-bach-chorales`** (`CC0-1.0`): `361` `.mxl`
+  - **`asap-dataset`** (`CC-BY-NC-SA-4.0`): `235` `.mxl`
+  - **`openscore-string-quartets`** (`CC0-1.0`): `196` `.mxl`
+  - **`dcml-beethoven-sonatas`** (`CC-BY-NC-SA-4.0`): `90` `.mxl`
+  - **`when-in-rome`** (`CC-BY-SA-4.0`): `86` `.mxl`
+  - **`dcml-chopin-mazurkas`** (`CC-BY-NC-SA-4.0`): `56` `.mxl`
+  - **`dcml-debussy-bergamasque`** (`CC-BY-NC-SA-4.0`): `4` `.mxl`
+- **Recomputed index stats:** `archive_info.source = 'mixed'`, `archive_info.count = 225,310`, `archive_info.average_length = 13.140215702809462`, `archive_score_file` = `225,310`, `archive_term` = `89,242` terms.
+- **Repeatable commands:**
+
+  ```sh
+  # Dry-run audit (no database mutation)
+  node backend/scripts/import-pdmx-verified.mjs \
+    --pdmx-csv /path/to/PDMX.csv \
+    --local-csv /path/to/openmusic/data/metadata.csv \
+    --mxl-dir /path/to/openmusic/mxl \
+    --dry-run
+
+  # Additive import (preserves curated CC corpora)
+  node --env-file-if-exists=.env backend/scripts/import-pdmx-verified.mjs \
+    --pdmx-csv /path/to/PDMX.csv \
+    --local-csv /path/to/openmusic/data/metadata.csv \
+    --mxl-dir /path/to/openmusic/mxl \
+    --batch-size 500
+  ```
 
 ## Local PostgreSQL Snapshot (Dec 26, 2026 — Verified CC Archive)
 
