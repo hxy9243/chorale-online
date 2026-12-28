@@ -235,15 +235,41 @@ function safeHttpUrl(value) {
 }
 function sourceLabel(item) {
   if (!item) return '';
+  if (item.source === 'asap-dataset') return 'ASAP Dataset';
   if (item.source === 'dcml-bach-chorales') return 'DCMLab/bach_chorales';
+  if (item.source === 'dcml-beethoven-sonatas') return 'DCML Beethoven Sonatas';
+  if (item.source === 'dcml-chopin-mazurkas') return 'DCML Chopin Mazurkas';
+  if (item.source === 'dcml-debussy-bergamasque') return 'DCML Debussy Suite bergamasque';
   if (item.source === 'openscore-lieder') return 'OpenScore Lieder';
   if (item.source === 'openscore-string-quartets') return 'OpenScore String Quartets';
+  if (item.source === 'when-in-rome') return 'When in Rome';
   if (item.source === 'pdmx') return 'PDMX';
   if (item.source === 'openmusic') return 'OpenMusic';
   if (safeHttpUrl(item.source)) {
     try { return new URL(item.source).hostname.replace(/^www\./, ''); } catch { /* fall through */ }
   }
   return item.source || '';
+}
+function buildStudioSourceInfo() {
+  const lineage = activeStudioLineage();
+  const prov = state.studioDraft?.provenance ?? {};
+  const label = sourceLabel(lineage) || prov.name || prov.archive || (state.studioDraft?.archive ? 'Local archive' : '');
+  const url = safeHttpUrl(
+    lineage?.source_url
+      || (safeHttpUrl(lineage?.source) ? lineage.source : '')
+      || prov.url
+      || prov.archiveUrl
+      || '',
+  );
+  const license = lineage?.license || prov.license || '';
+  const licenseUrl = safeHttpUrl(lineage?.license_url || '');
+  const archive = prov.archive && prov.archive !== label ? prov.archive : '';
+  const archiveUrl = safeHttpUrl(prov.archiveUrl || '');
+  const edition = lineage?.edition || prov.edition || '';
+  const scope = lineage?.scope || prov.scope || '';
+  const recordId = lineage?.id && !state.studioOrigin ? lineage.id : (prov.recordId || '');
+  const fileName = prov.fileName || '';
+  return { label, url, license, licenseUrl, archive, archiveUrl, edition, scope, recordId, fileName };
 }
 function licenseBadge(item) {
   const label = item?.license || '';
@@ -921,7 +947,7 @@ function openStudioArchive(item) {
   setMode('studio');
   $('headerImport').hidden = true;
   $('archiveAttribution').hidden = state.archive?.source !== 'pdmx';
-  studio.setScore({ title: item.title, source: '' });
+  studio.setScore({ title: item.title, source: '', sourceInfo: buildStudioSourceInfo() });
   renderArchiveDetail(item, true);
   renderStudioSource();
   updatePersonalLibrary();
@@ -1187,7 +1213,12 @@ function drawDraft() {
   node.classList.toggle('error', !valid && Boolean($('abcEditor').value.trim()));
   const work = currentWork();
   mainHeading(work);
-  studio.setScore({ ...work, source: $('abcEditor').value, editionUrl: state.studioOrigin?.source });
+  studio.setScore({
+    ...work,
+    source: $('abcEditor').value,
+    editionUrl: state.studioOrigin?.source,
+    sourceInfo: buildStudioSourceInfo(),
+  });
   syncStudioNotes();
   $('studioStatus').textContent = !$('draftStorageStatus').hidden ? 'Save failed' : valid ? 'Music ready' : 'Music pending';
   $('studioStatus').classList.toggle('is-ready', valid && $('draftStorageStatus').hidden);

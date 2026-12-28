@@ -128,9 +128,10 @@ body.studio{
 .studio .personal-library .score-library-item.drop-after::after{bottom:-1px}
 body.is-reordering-scores,body.is-reordering-scores *{cursor:grabbing !important;user-select:none !important}
 .studio .result-empty,.studio #studioAnalysisEmpty{color:var(--text-muted)}
-#studioAnalysis dl{margin:18px 4px;display:grid;grid-template-columns:1fr auto;gap:9px 12px}
-#studioAnalysis dt{color:var(--text-muted)}
-#studioAnalysis dd{margin:0;text-align:right;font-family:var(--font-meta)}
+#studioAnalysis dl{margin:18px 4px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 12px}
+#studioAnalysis dt{color:var(--text-muted);white-space:nowrap}
+#studioAnalysis dd{margin:0;text-align:right;font-family:var(--font-meta);overflow-wrap:anywhere}
+#studioAnalysis dd a{color:var(--signal-context)}
 #studioEditionLink{color:var(--signal-context)}
 .studio-playback-panel{display:flex;flex-direction:column;gap:12px;padding:12px 4px}
 .studio-playback-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm,8px);background:var(--surface-raised,transparent)}

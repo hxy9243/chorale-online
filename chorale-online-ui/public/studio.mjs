@@ -7,6 +7,7 @@ import {
   calculateCenterScrollLeft, clampSheetZoom,
 } from './vendor/chorale-workspace/workspace.mjs';
 import { DEFAULT_TEMPO_BPM } from './music.mjs';
+import { sourceUrl } from './score-source.mjs';
 import { contextPoint, isContextKey } from './studio-menu.mjs';
 import { createStudioPaneGrid, createStudioTabDrag } from './studio-panes.mjs';
 
@@ -197,7 +198,7 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     $('personalLibrary').hidden = layout.rail !== 'files';
     $('studioAnalysis').hidden = layout.rail !== 'analysis';
     $('studioPlayback').hidden = layout.rail !== 'playback';
-    $('railTitle').textContent = layout.rail === 'files' ? 'Files' : layout.rail === 'analysis' ? 'Analysis' : 'Playback';
+    $('railTitle').textContent = layout.rail === 'files' ? 'Files' : layout.rail === 'analysis' ? 'Metadata' : 'Playback';
     const toggle = $('toggleStudioRail');
     toggle.setAttribute('aria-expanded', String(!layout.collapsed));
     toggle.title = layout.collapsed ? 'Expand sidebar' : 'Collapse sidebar';
@@ -476,16 +477,43 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     const edition = $('studioEditionLink');
     edition.hidden = !score.editionUrl;
     if (score.editionUrl) edition.href = score.editionUrl;
-    const available = model?.measures.some(({ voices }) => voices.size);
-    $('studioAnalysisEmpty').hidden = Boolean(available);
-    if (!available) return;
+    const source = score.sourceInfo;
+    const hasScoreData = Boolean(model?.measures.some(({ voices }) => voices.size));
+    const hasSourceData = Boolean(source && (source.label || source.url || source.license || source.edition || source.scope || source.archive || source.fileName || source.recordId));
+    $('studioAnalysisEmpty').hidden = hasScoreData || hasSourceData;
+    if (!hasScoreData && !hasSourceData) return;
     const items = [
-      ['Key', metadata.key], ['Meter', metadata.meter], ['Tempo', metadata.tempoText],
-      ['Written measures', model.measures.length], ['Voices', model.voices],
+      ['Key', metadata.key],
+      ['Meter', metadata.meter],
+      ['Tempo', metadata.tempoText || (hasScoreData ? `♩ = ${metadata.tempoBpm ?? DEFAULT_TEMPO_BPM}` : undefined)],
+      ['Written measures', hasScoreData ? model.measures.length : undefined],
+      ['Voices', hasScoreData ? model.voices : undefined],
     ];
     for (const [label, value] of items) {
       if (value != null) detail.append(h('dt', '', label), h('dd', '', value));
     }
+    const appendLinkRow = (label, text, href) => {
+      const dd = h('dd');
+      const url = sourceUrl(href);
+      if (url) {
+        const link = h('a', 'edition-link', text);
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        dd.append(link);
+      } else {
+        dd.textContent = text;
+      }
+      detail.append(h('dt', '', label), dd);
+    };
+    if (source?.label) appendLinkRow('Source', source.label, !source.url ? source.archiveUrl : '');
+    if (source?.url) appendLinkRow('Source URL', source.url.replace(/^https?:\/\//, ''), source.url);
+    if (source?.archive) appendLinkRow('Archive', source.archive, source.archiveUrl);
+    if (source?.edition) detail.append(h('dt', '', 'Edition'), h('dd', '', source.edition));
+    if (source?.scope) detail.append(h('dt', '', 'Excerpt'), h('dd', '', source.scope));
+    if (source?.license) appendLinkRow('License', source.license, source.licenseUrl);
+    if (source?.fileName) detail.append(h('dt', '', 'File'), h('dd', '', source.fileName));
+    if (source?.recordId) detail.append(h('dt', '', 'Record ID'), h('dd', '', source.recordId));
   }
 
   function setScore(next) {
