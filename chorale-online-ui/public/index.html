@@ -100,6 +100,7 @@
       <button id="toggleStudioRail" type="button" data-icon="sidebar" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
       <button type="button" data-rail-panel="files" data-icon="folder" aria-controls="workspaceSidebar" aria-pressed="true" title="Files"><span>Files</span></button>
       <button type="button" data-rail-panel="analysis" data-icon="analysis" aria-controls="workspaceSidebar" aria-pressed="false" title="Analysis"><span>Analysis</span></button>
+      <button type="button" data-rail-panel="playback" data-icon="playback" aria-controls="workspaceSidebar" aria-pressed="false" title="Playback"><span>Playback</span></button>
       <button id="studioHistory" type="button" data-icon="history" title="History"><span>History</span></button>
       <button id="studioSettings" type="button" data-icon="settings" aria-label="Settings" title="Settings"></button>
     </nav>
@@ -127,6 +128,15 @@
         <p id="studioAnalysisEmpty">Open a score to see its structure.</p>
         <a id="studioScoreLink" class="edition-link" target="_blank" rel="noopener" hidden>Back to score</a>
         <a id="studioEditionLink" target="_blank" rel="noreferrer" hidden>View source edition ↗</a>
+      </div>
+      <div id="studioPlayback" class="studio-playback-panel" hidden>
+        <div class="studio-playback-row">
+          <div class="studio-playback-copy">
+            <strong id="toggleChordsLabel">Chord accompaniment</strong>
+            <small>Synthesize accompaniment from quoted chord symbols (e.g. &ldquo;C&rdquo;, &ldquo;G7&rdquo;).</small>
+          </div>
+          <button id="toggleChords" type="button" class="studio-switch" role="switch" aria-labelledby="toggleChordsLabel" aria-checked="false" aria-pressed="false" disabled><span class="studio-switch-thumb" aria-hidden="true"></span></button>
+        </div>
       </div>
       <div id="catalogControls">
         <label class="search" data-icon="search">
@@ -290,7 +300,6 @@
     </div>
     <div class="dock-options">
       <label class="tempo-label"><span class="sr-only">Playback speed</span><select id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
-      <button id="toggleChords" type="button" class="button subtle" aria-pressed="false" title="Toggle chord-symbol accompaniment (gchord)" disabled>Chords</button>
       <button id="mute" class="icon-button" data-icon="volume" aria-label="Mute"></button>
       <label id="studioVolumeControl" hidden>
         <input id="studioVolume" type="range" min="0" max="100" value="80" aria-label="Playback volume">

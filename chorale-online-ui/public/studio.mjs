@@ -33,7 +33,7 @@ function readLayout() {
       order: new Set(saved.order).size === paneNames.length && paneNames.every((pane) => saved.order.includes(pane))
         ? saved.order : defaults.order,
       layout: layouts.includes(saved.layout) ? saved.layout : defaults.layout,
-      rail: saved.rail === 'analysis' ? 'analysis' : 'files',
+      rail: ['analysis', 'playback'].includes(saved.rail) ? saved.rail : 'files',
       collapsed: typeof saved.collapsed === 'boolean' ? saved.collapsed : defaults.collapsed,
       railWidth: Number.isFinite(saved.railWidth) ? saved.railWidth : null,
       hall: halls.includes(saved.hall) ? saved.hall : defaults.hall,
@@ -196,7 +196,8 @@ export function initStudio({ $, h, setAbc, seekMeasure, updateFrame, maxAbcLengt
     $('studioFileTools').hidden = layout.rail !== 'files';
     $('personalLibrary').hidden = layout.rail !== 'files';
     $('studioAnalysis').hidden = layout.rail !== 'analysis';
-    $('railTitle').textContent = layout.rail === 'files' ? 'Files' : 'Analysis';
+    $('studioPlayback').hidden = layout.rail !== 'playback';
+    $('railTitle').textContent = layout.rail === 'files' ? 'Files' : layout.rail === 'analysis' ? 'Analysis' : 'Playback';
     const toggle = $('toggleStudioRail');
     toggle.setAttribute('aria-expanded', String(!layout.collapsed));
     toggle.title = layout.collapsed ? 'Expand sidebar' : 'Collapse sidebar';

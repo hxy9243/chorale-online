@@ -67,6 +67,7 @@ const iconPaths = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   sidebar: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M9 4v16m7-11-3 3 3 3"/>',
   analysis: '<path d="M9 4H6a2 2 0 0 0-2 2v3m11-5h3a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h3m11-5v3a2 2 0 0 1-2 2h-3m0-5 3 3"/><circle cx="12" cy="12" r="3.5"/>',
+  playback: '<path d="M4 7h10m4 0h2M4 12h4m4 0h8M4 17h12"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
   history: '<path d="M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-4v5l3 2"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="m10 3-.6 2.5-2 .9L5 5.5l-2 3 1.8 1.9v2.4L3 14.7l2 3 2.4-.8 2 .9L10 21h4l.6-3.2 2-.9 2.4.8 2-3-1.8-1.9v-2.4L21 8.5l-2-3-2.4.9-2-.9L14 3z"/>',
   home: '<path d="m3 11 9-8 9 8M5 10v10h14V10m-9 10v-6h4v6"/>',
@@ -1673,6 +1674,7 @@ $('toggleChords').addEventListener('click', async () => {
   const loop = state.loop;
   state.chordsEnabled = !state.chordsEnabled;
   pressed('toggleChords', state.chordsEnabled);
+  $('toggleChords').setAttribute('aria-checked', String(state.chordsEnabled));
   const next = progressiveScore
     ? progressiveScore.rebuildTimeline({ chordsOff: !state.chordsEnabled })
     : scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled, abcSource: progressiveAbcSource ?? $('abcEditor').value });
