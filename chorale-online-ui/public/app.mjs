@@ -1,4 +1,13 @@
-import { Player, lastIndexAt, measureNumberAt, scoreTimeline, timeLabel } from './music.mjs';
+import {
+  Player,
+  applyTempoMapToTimeline,
+  buildScoreTempoMap,
+  lastIndexAt,
+  measureNumberAt,
+  scoreTimeline,
+  timeLabel,
+  warpTimelineEvents,
+} from './music.mjs';
 import { exportMusicXml } from './musicxml.mjs';
 import {
   computeScoreMeasureMapping,
@@ -98,6 +107,52 @@ let player;
 let waterfall;
 let renderHighlights;
 let progressiveScore = null;
+let progressiveTempoMap = null;
+let progressiveWarpedEvents = null;
+let progressiveAbcSource = null;
+
+function deriveProgressiveBaseSecPerUnit(timeline) {
+  const sequence = timeline?.audio?.sequence ?? timeline?.audio;
+  if (sequence?.tracks && timeline?.notes?.length) {
+    for (const note of timeline.notes) {
+      if (note.durationSeconds <= 0 || typeof note.id !== 'string') continue;
+      const [voiceIdx, eventIdx] = note.id.split(':').map(Number);
+      const raw = sequence.tracks[voiceIdx]?.[eventIdx];
+      if (raw?.cmd === 'note' && Number.isFinite(raw.duration) && raw.duration > 0) {
+        return note.durationSeconds / raw.duration;
+      }
+    }
+  }
+  const totalUnits = sequence?.totalDuration;
+  const totalSeconds = timeline?.duration;
+  if (Number.isFinite(totalUnits) && totalUnits > 0 && Number.isFinite(totalSeconds) && totalSeconds > 0) {
+    return totalSeconds / totalUnits;
+  }
+  return 0;
+}
+
+function buildProgressiveAudioMeta(abcSource, sequence, baseSecPerUnit, chordsOff) {
+  if (!sequence?.tracks || !(baseSecPerUnit > 0)) return null;
+  const meterLine = abcSource?.match(/^M:\s*(\S+)/m)?.[1] ?? '4/4';
+  let meterFraction = { num: 4, den: 4 };
+  if (meterLine === 'C|') meterFraction = { num: 2, den: 2 };
+  else if (meterLine === 'C') meterFraction = { num: 4, den: 4 };
+  else {
+    const match = meterLine.match(/^(\d+)\/(\d+)$/);
+    if (match) meterFraction = { num: Number(match[1]), den: Number(match[2]) };
+  }
+  const barLength = meterFraction.num / meterFraction.den;
+  const millisecondsPerMeasure = baseSecPerUnit * barLength * 1000;
+  return {
+    sequence,
+    millisecondsPerMeasure,
+    barLength,
+    chordsOff,
+    meterFraction,
+    pickupLength: 0,
+    beatsPerMeasure: meterFraction.num,
+  };
+}
 let cleanupSheetClicks;
 let hitAreaJustHandled = false;
 let hitAreasInstalled = false;
@@ -962,6 +1017,9 @@ function resetScore() {
   if (player) player.load({ notes: [], duration: 0 });
   progressiveScore?.disconnect();
   progressiveScore = null;
+  progressiveTempoMap = null;
+  progressiveWarpedEvents = null;
+  progressiveAbcSource = null;
   cleanupSheetClicks?.();
   cleanupSheetClicks = undefined;
   hitAreaJustHandled = false;
@@ -1049,12 +1107,15 @@ function drawScore(raw) {
       state.systems.get(svg).push(event);
     }
   };
+  const chunkWarpedEvents = new WeakSet();
+  let chunkTempoMap = null;
   const progressive = mountProgressiveScore(notation, studioDisplay, {
     viewport: $('sheetViewport'),
     renderOptions,
     engravingOptions,
     chordsOff: !state.chordsEnabled,
     onChunkRendered(chunkState, events) {
+      if (chunkTempoMap) warpTimelineEvents(events, chunkTempoMap, chunkWarpedEvents);
       registerSystemEvents(events);
       const installed = installChunkMeasureHitAreas(chunkState.el, measureMapping, (measure, barIndex) => {
         hitAreaJustHandled = true;
@@ -1064,6 +1125,16 @@ function drawScore(raw) {
     },
   });
   if (progressive) {
+    const rawSequence = progressive.timeline.audio;
+    const baseSecPerUnit = deriveProgressiveBaseSecPerUnit(progressive.timeline);
+    chunkTempoMap = buildScoreTempoMap(studioDisplay, null, { baseSecPerUnit });
+    progressiveTempoMap = chunkTempoMap;
+    progressiveWarpedEvents = chunkWarpedEvents;
+    progressiveAbcSource = studioDisplay;
+    progressive.timeline.audio = rawSequence?.tracks
+      ? buildProgressiveAudioMeta(studioDisplay, rawSequence, baseSecPerUnit, !state.chordsEnabled)
+      : rawSequence;
+    applyTempoMapToTimeline(progressive.timeline, chunkTempoMap, { warpedEvents: chunkWarpedEvents });
     progressiveScore = progressive;
     measureMapping = progressive.timeline.measureMapping;
     renderHighlights = createMeasureHighlights(notation, measureMapping);
@@ -1078,7 +1149,7 @@ function drawScore(raw) {
   const tunes = renderEngravedScore(notation, studioDisplay, renderOptions, engravingOptions);
   const [tune] = tunes;
   if (!tune) return false;
-  const timeline = scoreTimeline(tune, { chordsOff: !state.chordsEnabled });
+  const timeline = scoreTimeline(tune, { chordsOff: !state.chordsEnabled, abcSource: studioDisplay });
   if (!timeline.notes.length || !Number.isFinite(timeline.duration) || timeline.duration <= 0) {
     if (state.mode !== 'studio') notation.replaceChildren(h('p', '', 'Add pitched notes to preview and play the score.'));
     return false;
@@ -1331,7 +1402,7 @@ new ResizeObserver(() => {
 function updateFrame() {
   if (state.timeline && player) state.position = player.time;
   if (progressiveScore && player?.running) {
-    progressiveScore.ensureTimeRendered(state.position);
+    progressiveScore.ensureTimeRendered(progressiveTempoMap ? progressiveTempoMap.unwarpTime(state.position) : state.position);
   }
   $('elapsed').textContent = timeLabel(state.position);
   $('seek').value = state.position;
@@ -1362,7 +1433,7 @@ function seekTo(time) {
     updateMeasureHitAreaSelection(notation, null);
   }
   state.position = Math.max(0, Math.min(time, state.timeline?.duration ?? 0));
-  progressiveScore?.ensureTimeRendered(state.position);
+  progressiveScore?.ensureTimeRendered(progressiveTempoMap ? progressiveTempoMap.unwarpTime(state.position) : state.position);
   player?.seek(state.position);
   updateTransport();
   updateFrame();
@@ -1604,7 +1675,12 @@ $('toggleChords').addEventListener('click', async () => {
   pressed('toggleChords', state.chordsEnabled);
   const next = progressiveScore
     ? progressiveScore.rebuildTimeline({ chordsOff: !state.chordsEnabled })
-    : scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled });
+    : scoreTimeline(state.tune, { chordsOff: !state.chordsEnabled, abcSource: progressiveAbcSource ?? $('abcEditor').value });
+  if (progressiveScore && progressiveTempoMap) {
+    const baseSecPerUnit = progressiveTempoMap.baseSecPerUnit;
+    if (next.audio?.tracks) next.audio = buildProgressiveAudioMeta(progressiveAbcSource ?? $('abcEditor').value, next.audio, baseSecPerUnit, !state.chordsEnabled);
+    applyTempoMapToTimeline(next, progressiveTempoMap, { warpedEvents: progressiveWarpedEvents ?? new WeakSet() });
+  }
   next.lastMeasure = state.timeline.lastMeasure;
   next.measureMapping = state.timeline.measureMapping;
   state.timeline = next;

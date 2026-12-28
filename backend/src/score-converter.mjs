@@ -29,6 +29,8 @@ export async function extractMusicXmlString(buffer) {
   return Buffer.from(buffer).toString('utf8');
 }
 
+export const DEFAULT_ARCHIVE_TEMPO_Q = 'Q:1/4=92';
+
 function ensureAbcHeaders(rawAbc, meta = {}) {
   let abc = rawAbc.trimStart().replace(/\r\n/g, '\n');
   if (!/^X:/m.test(abc)) abc = 'X:1\n' + abc;
@@ -41,6 +43,10 @@ function ensureAbcHeaders(rawAbc, meta = {}) {
   }
   if (!/^C:/m.test(abc) && meta.composer) {
     abc = abc.replace(/^(?:X:[^\n]*\n)(?:T:[^\n]*\n)?/, (prefix) => `${prefix}C:${meta.composer}\n`);
+  }
+  if (!/^Q:/m.test(abc)) {
+    if (/^K:/m.test(abc)) abc = abc.replace(/^K:/m, `${DEFAULT_ARCHIVE_TEMPO_Q}\nK:`);
+    else abc = abc.replace(/^(?:[A-Z]:[^\n]*\n)+/, (headers) => `${headers}${DEFAULT_ARCHIVE_TEMPO_Q}\n`);
   }
   if (!/^K:/m.test(abc)) {
     abc = abc.replace(/^(?:[A-Z]:[^\n]*\n)+/, (headers) => `${headers}K:C\n`);

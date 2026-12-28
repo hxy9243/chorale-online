@@ -7,7 +7,17 @@ import { JSDOM } from 'jsdom';
 import { catalogResponse, clampLimit, clampPage, shuffleCatalog } from '../public/catalog.mjs';
 import { exportMusicXml } from '../public/musicxml.mjs';
 import { parseMusicXmlForImport } from '../public/vendor/chorale-score.mjs';
-import { CHORALE_SOUNDFONT_URL, CHORALE_SOUNDFONT_VOLUME, Player, scoreTimeline } from '../public/music.mjs';
+import {
+  CHORALE_SOUNDFONT_URL,
+  CHORALE_SOUNDFONT_VOLUME,
+  DEFAULT_TEMPO_BPM,
+  Player,
+  buildScoreTempoMap,
+  computePianoSlotGains,
+  normalizeVelocity,
+  scoreTimeline,
+  warpTimelineEvents,
+} from '../public/music.mjs';
 
 const { window } = new JSDOM('');
 globalThis.window = window;
@@ -204,4 +214,91 @@ test('Player falls back to local grand piano when CreateSynth silently loads no 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('scoreTimeline keeps inline tempo playback, SoundFont sequence, and measure highlights strictly synced', () => {
+  const abc = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=60', 'K:C',
+    'V:1 treble', 'V:2 bass',
+    'V:1', 'C D E F | G A [Q:1/4=120] B c | !pp![Q:1/4=240] d e f g |',
+    'V:2', 'C, D, E, F, | G, A, B, C | D E F G |',
+  ].join('\n');
+  // Use a base (no inline Q) parse to mirror renderEngravedScore's constant-tempo setTiming() & setUpAudio().
+  const abcNoInline = abc.replace(/\[Q:[^\]]+\]/g, (m) => ' '.repeat(m.length));
+  const [tune] = abcjs.parseOnly(abcNoInline);
+  const rawAudio = tune.setUpAudio({ chordsOff: true });
+  const secPerUnit = tune.millisecondsPerMeasure(rawAudio.tempo) / 1000 / tune.getBarLength();
+  // Synthetic measure-start and mid-bar events at exact unwarped positions (u = 0, 1, 1.5, 2, 2.5, 3).
+  tune.setTiming = () => [0, 1, 1.5, 2, 2.5, 3].map((u) => ({
+    type: 'event',
+    milliseconds: u * secPerUnit * 1000,
+    measureNumber: Math.floor(u),
+    measureStart: u % 1 === 0,
+  }));
+
+  globalThis.ABCJS = abcjs;
+  try {
+    const timeline = scoreTimeline(tune, { abcSource: abc });
+    // Bar 0 (Q=60): 4s; Bar 1 first half (Q=60): 2s, second half (Q=120): 1s; Bar 2 (Q=240): 1s -> total 8s.
+    assert.ok(Math.abs(timeline.duration - 8) < 1e-3, `expected 8s, got ${timeline.duration}`);
+    const expectedTimes = [0, 4, 6, 7, 7.5, 8];
+    expectedTimes.forEach((expected, i) => {
+      assert.ok(Math.abs(timeline.events[i].time - expected) < 1e-3, `event ${i}: expected ${expected}s, got ${timeline.events[i].time}s`);
+      assert.ok(Math.abs(timeline.events[i].milliseconds - expected * 1000) < 1);
+    });
+    // SoundFont sequence events must match timeline note onsets exactly.
+    const seqScale = timeline.audio.millisecondsPerMeasure / 1000 / timeline.audio.barLength;
+    const seqStarts = timeline.audio.sequence.tracks[0].filter((e) => e.cmd === 'note').map((e) => e.start * seqScale);
+    const v0Notes = timeline.notes.filter((n) => n.voice === 0).map((n) => n.onsetSeconds);
+    assert.deepEqual(
+      seqStarts.map((t) => Math.round(t * 1000)),
+      v0Notes.map((t) => Math.round(t * 1000)),
+    );
+    // Double-warping guard via WeakSet and inverse unwarpTime.
+    const map = buildScoreTempoMap(abc, tune, { baseSecPerUnit: secPerUnit });
+    const warped = new WeakSet();
+    const ev = [{ time: 8, milliseconds: 8000 }];
+    warpTimelineEvents(ev, map, warped);
+    warpTimelineEvents(ev, map, warped);
+    assert.ok(Math.abs(ev[0].time - 7) < 1e-3);
+    assert.ok(Math.abs(map.unwarpTime(ev[0].time) - 8) < 1e-3);
+  } finally {
+    delete globalThis.ABCJS;
+  }
+});
+
+test('scoreTimeline defaults missing Q: header to DEFAULT_TEMPO_BPM (92) in both 4/4 and 2/2', () => {
+  assert.equal(DEFAULT_TEMPO_BPM, 92);
+  for (const meter of ['4/4', '2/2']) {
+    const [tune] = abcjs.parseOnly(`X:1\nM:${meter}\nL:1/4\nK:C\nC D E F |]`);
+    tune.setTiming = () => [{ type: 'event', milliseconds: 0, measureNumber: 0, measureStart: true }];
+    const timeline = scoreTimeline(tune);
+    const expectedBarSeconds = (4 * 60) / 92;
+    assert.ok(Math.abs(timeline.duration - expectedBarSeconds) < 1e-3, `${meter}: expected ${expectedBarSeconds}s, got ${timeline.duration}s`);
+    assert.ok(Math.abs(timeline.audio.millisecondsPerMeasure - expectedBarSeconds * 1000) < 1);
+  }
+});
+
+test('normalizeVelocity and computePianoSlotGains keep treble balanced with bass', () => {
+  assert.equal(normalizeVelocity(0), 62);
+  assert.equal(normalizeVelocity(127), 110);
+  assert.equal(normalizeVelocity(undefined), 90);
+  assert.ok(normalizeVelocity(35) >= 74 && normalizeVelocity(35) < normalizeVelocity(60));
+
+  // Mock 30-slot buffer where bass slots (0..9) are 4x louder than treble slots (20..29).
+  const sr = 1000;
+  const total = 30 * 5 * sr;
+  const samples = new Float32Array(total);
+  for (let slot = 0; slot < 30; slot += 1) {
+    const amp = slot < 10 ? 0.4 : slot < 20 ? 0.2 : 0.1;
+    const base = slot * 5 * sr;
+    for (let i = 0; i < 400; i += 1) samples[base + i] = amp;
+  }
+  const gains = computePianoSlotGains({ sampleRate: sr, getChannelData: () => samples });
+  assert.ok(gains[25] > gains[2], `expected treble gain (${gains[25]}) > bass gain (${gains[2]})`);
+  assert.ok(gains.every((g) => g >= 0.6 && g <= 2.8));
+
+  const fallbackGains = computePianoSlotGains({ duration: 150 });
+  assert.equal(fallbackGains[0], 1);
+  assert.equal(fallbackGains[29], 1);
 });
