@@ -8,6 +8,8 @@
     "import:archive": "node --env-file-if-exists=../.env scripts/import-archive.mjs",
     "import:files": "node --env-file-if-exists=../.env scripts/import-archive-files.mjs",
     "import:corpus": "node --env-file-if-exists=../.env scripts/import-clean-corpus.mjs",
+    "audit:alignment": "node --env-file-if-exists=../.env scripts/audit-score-alignment.mjs",
+    "audit:sweep": "node --env-file-if-exists=../.env scripts/sweep-alignment.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
