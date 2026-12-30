@@ -15,10 +15,14 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import readline from 'node:readline';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { isMainThread, parentPort, workerData, Worker } from 'node:worker_threads';
 import { DOMParser as LinkedomParser, parseHTML } from 'linkedom';
 import pg from 'pg';
+
+const isChildProcess = process.argv[2] === '--child';
+const selfPath = fileURLToPath(import.meta.url);
 
 function parseArgs(argv) {
   const args = {
@@ -248,7 +252,7 @@ async function loadExistingRecords(recordsPath, retryErrors) {
   return { doneIds, stats, keptLines: doneIds.size, truncatedBytes, droppedErrors };
 }
 
-if (isMainThread) {
+if (!isChildProcess) {
   const args = parseArgs(process.argv.slice(2));
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required');
   mkdirSync(args.out, { recursive: true });
@@ -472,7 +476,9 @@ if (isMainThread) {
     stopping = true;
     console.log(`[sweep] Caught ${sig}; draining in-flight workers and checkpointing...`);
     setTimeout(() => {
-      for (const w of activeWorkers) w.terminate().catch(() => {});
+      for (const w of activeWorkers) {
+        try { w.kill('SIGKILL'); } catch {}
+      }
     }, 5000).unref();
   };
   process.on('SIGINT', () => onSignal('SIGINT'));
@@ -480,34 +486,51 @@ if (isMainThread) {
 
   writeProgress('running', true);
 
-  // Worker pool with watchdog, OOM recovery, and periodic recycling.
+  // Child-process pool: full OS memory/crash isolation so V8 fatal OOM/SIGABRT
+  // in one worker never kills the coordinator or loses sibling work.
   const activeWorkers = new Set();
   const runSlot = (slotIdx) => new Promise((resolve) => {
     let current = null;
     let watchdog = null;
-    let worker = null;
+    let child = null;
     let processedInWorker = 0;
+
+    const killChild = (proc) => {
+      if (!proc) return;
+      try { proc.kill('SIGKILL'); } catch {}
+    };
 
     const startWorker = () => {
       if (stopping) return resolve();
       processedInWorker = 0;
       let retired = false;
-      worker = new Worker(new URL(import.meta.url), {
-        workerData: { scoreRoot: args.scoreRoot, slotIdx },
-        resourceLimits: { maxOldGenerationSizeMb: args.maxHeapMb },
+      child = fork(selfPath, ['--child', args.scoreRoot], {
+        execArgv: [`--max-old-space-size=${args.maxHeapMb}`],
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        serialization: 'advanced',
       });
-      activeWorkers.add(worker);
+      activeWorkers.add(child);
 
       const retire = () => {
         retired = true;
-        activeWorkers.delete(worker);
+        activeWorkers.delete(child);
         clearTimeout(watchdog);
         watchdog = null;
+      };
+
+      const finishRetire = (proc, next) => {
+        if (!proc || proc.exitCode !== null || proc.signalCode !== null) return next();
+        let done = false;
+        const go = () => { if (!done) { done = true; next(); } };
+        proc.once('exit', go);
+        killChild(proc);
+        setTimeout(go, 500).unref();
       };
 
       const handleFailure = (err) => {
         if (retired) return;
         const msg = errorText(err);
+        const proc = child;
         retire();
         const failedItem = current;
         current = null;
@@ -520,7 +543,7 @@ if (isMainThread) {
             err: msg,
           });
         }
-        worker.terminate().finally(() => {
+        finishRetire(proc, () => {
           if (stopping) resolve();
           else startWorker();
         });
@@ -529,12 +552,14 @@ if (isMainThread) {
       const assign = async () => {
         if (retired) return;
         if (stopping) {
+          const proc = child;
           retire();
-          return worker.terminate().finally(resolve);
+          return finishRetire(proc, resolve);
         }
         if (processedInWorker >= args.recycleEvery) {
+          const proc = child;
           retire();
-          return worker.terminate().finally(startWorker);
+          return finishRetire(proc, startWorker);
         }
         let item;
         try {
@@ -542,38 +567,42 @@ if (isMainThread) {
         } catch (err) {
           console.error(`[sweep] DB fetch error on slot ${slotIdx}: ${errorText(err)}`);
           if (stopping) {
+            const proc = child;
             retire();
-            return worker.terminate().finally(resolve);
+            return finishRetire(proc, resolve);
           }
-          // Brief backoff before retrying DB fetch.
           setTimeout(assign, 2000);
           return;
         }
         if (retired) return;
         if (!item) {
+          const proc = child;
           retire();
-          return worker.terminate().finally(resolve);
+          return finishRetire(proc, resolve);
         }
         current = item;
         const mxlBytes = item.mxl;
-        // Release Buffer ref from main thread object once transferred/copied.
         current.mxl = undefined;
         watchdog = setTimeout(() => {
           handleFailure(new Error(`Audit exceeded ${Math.round(args.timeoutMs / 1000)} seconds on this score`));
         }, args.timeoutMs);
-        worker.postMessage({
-          r: item.r,
-          id: item.id,
-          src: item.src,
-          title: item.title,
-          mxl: mxlBytes,
-          abc: item.abc,
-        });
+        try {
+          child.send({
+            r: item.r,
+            id: item.id,
+            src: item.src,
+            title: item.title,
+            mxl: mxlBytes,
+            abc: item.abc,
+          });
+        } catch (err) {
+          handleFailure(err);
+        }
       };
 
-      worker.on('message', (message) => {
+      child.on('message', (message) => {
         if (retired) return;
-        if (message.kind === 'ready') {
+        if (message?.kind === 'ready') {
           assign();
           return;
         }
@@ -588,10 +617,15 @@ if (isMainThread) {
         assign();
       });
 
-      worker.on('error', handleFailure);
-      worker.on('exit', (code) => {
-        if (!retired && code !== 0) {
-          handleFailure(new Error(`Worker exited with code ${code}`));
+      child.on('error', handleFailure);
+      child.on('exit', (code, signal) => {
+        if (!retired) {
+          const reason = signal === 'SIGABRT'
+            ? 'Worker aborted (SIGABRT, likely JS heap out of memory)'
+            : signal
+              ? `Worker killed by signal ${signal}`
+              : `Worker exited with code ${code}`;
+          handleFailure(new Error(reason));
         }
       });
     };
@@ -614,7 +648,7 @@ if (isMainThread) {
   console.log(`[sweep] ${finalStatus}: ${JSON.stringify(finalSnap, null, 2)}`);
   if (stopping) process.exitCode = 130;
 } else {
-  const { scoreRoot } = workerData;
+  const scoreRoot = process.argv[3];
   const lib = async (name) => import(pathToFileURL(join(scoreRoot, 'packages', 'score', 'dist', `${name}.mjs`)));
   const [
     { DEFAULT_SCORE_ENGRAVING_OPTIONS, renderEngravedScore, validateScoreAlignment },
@@ -715,14 +749,14 @@ if (isMainThread) {
     return { ...fresh, ...(cached ? { cached } : {}), ms };
   };
 
-  parentPort.on('message', async (item) => {
+  process.on('message', async (item) => {
     let result;
     try {
       result = await auditItem(item);
     } catch (error) {
       result = { err: errorText(error) };
     }
-    parentPort.postMessage({ kind: 'result', result });
+    process.send({ kind: 'result', result });
   });
-  parentPort.postMessage({ kind: 'ready' });
+  process.send({ kind: 'ready' });
 }
