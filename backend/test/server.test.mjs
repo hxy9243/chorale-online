@@ -33,6 +33,19 @@ function fakeDatabase(overrides = {}) {
   };
 }
 
+test('serves the composer portraits referenced by the collection covers', async () => {
+  await withServer({}, async (base) => {
+    const css = await (await fetch(`${base}/discovery.css`)).text();
+    for (const composer of ['bach', 'chopin', 'schubert', 'mozart', 'beethoven', 'debussy']) {
+      const path = `/assets/portraits/${composer}.png`;
+      assert.ok(css.includes(path), path);
+      const image = await fetch(base + path, { method: 'HEAD' });
+      assert.equal(image.status, 200, path);
+      assert.equal(image.headers.get('content-type'), 'image/png');
+    }
+  });
+});
+
 test('server routes handle archive search, shuffle, lookup, encoding, and rate limits', async () => {
   await withServer({ database: fakeDatabase(), env: { ARCHIVE_RATE_LIMIT: '10', ARCHIVE_RATE_WINDOW_SECONDS: '60' } }, async (base) => {
     const shuffle = await fetch(`${base}/api/archive/shuffle?limit=2`);

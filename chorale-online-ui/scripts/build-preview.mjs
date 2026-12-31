@@ -24,6 +24,7 @@ function asset(name, mime) {
 data.grandPianoUrl = asset('grand-piano.mp3', 'audio/mpeg');
 const styles = ['styles.css', 'vendor/chorale-tokens.css', 'vendor/chorale-workspace/workspace.css', 'studio.css'];
 const css = styles.map(input).join('\n').replaceAll(/\/assets\/([\w-]+\.woff2)/g, (_, font) => asset(font, 'font/woff2'));
+const discoveryCss = input('discovery.css').replaceAll(/\/assets\/(portraits\/[\w-]+\.png)/g, (_, path) => asset(path, 'image/png'));
 const main = readFileSync(bundle, 'utf8');
 const notices = [
   'abcjs-LICENSE.md',
@@ -35,7 +36,7 @@ const notices = [
 const template = input('index.html')
   .replaceAll('/assets/chorale.svg', asset('chorale.svg', 'image/svg+xml'))
   .replace('<link rel="stylesheet" href="/styles.css">', () => '<style>' + css + '</style>')
-  .replace('<link rel="stylesheet" href="/discovery.css">', () => '<style>' + input('discovery.css') + '</style>')
+  .replace('<link rel="stylesheet" href="/discovery.css">', () => '<style>' + discoveryCss + '</style>')
   .replace('  <script src="/vendor/abcjs.js" defer></script>\n', '')
   .replace('  <script src="/app.mjs" type="module"></script>\n', '')
   .replace('</body>', () => '<!-- Third-party notices\n' + notices + '\n-->\n<script>'

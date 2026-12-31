@@ -72,14 +72,23 @@ body.discovery {
 [data-composer="mozart"] { --cover: #dce5e9; --cover-rule: #9aadb7; --cover-ink: #233038; --cover-muted: #424f57; }
 [data-composer="beethoven"] { --cover: #ebd8d0; --cover-rule: #b69a8f; --cover-ink: #35251f; --cover-muted: #533d34; }
 [data-composer="debussy"] { --cover: #e6dfea; --cover-rule: #ae9eb6; --cover-ink: #35283c; --cover-muted: #55465e; }
+[data-composer="bach"] { --portrait: url("/assets/portraits/bach.png"); }
+[data-composer="chopin"] { --portrait: url("/assets/portraits/chopin.png"); }
+[data-composer="schubert"] { --portrait: url("/assets/portraits/schubert.png"); }
+[data-composer="mozart"] { --portrait: url("/assets/portraits/mozart.png"); }
+[data-composer="beethoven"] { --portrait: url("/assets/portraits/beethoven.png"); }
+[data-composer="debussy"] { --portrait: url("/assets/portraits/debussy.png"); }
 .collection-card {
+  container-type: inline-size;
+  align-self: stretch;
   aspect-ratio: 1;
   min-width: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: clamp(14px, 3vw, 29px);
+  gap: 0;
+  padding: clamp(15px, 2.25vw, 23px);
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -117,13 +126,43 @@ body.discovery {
 .collection-close { min-height: 34px; padding: 0 12px; font-size: 12px; }
 .collection-cap-note { margin: 12px 0 0; color: var(--muted); font: 12px var(--mono); text-align: right; }
 .collection-category { font: 11px/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--cover-muted); }
-.collection-card h3 { margin: 16px 0 10px; font: clamp(34px, 5.9vw, 72px)/.91 var(--serif); letter-spacing: -.025em; }
+.collection-card > div { width: 100%; }
+.collection-card .collection-category { font-size: clamp(9px, 4cqi, 11px); text-rendering: geometricPrecision; }
+/* Align the portraits even when only one category in a row wraps. */
+@container (max-width: 225px) {
+  .collection-card .collection-category { min-height: 2lh; }
+}
+.collection-card h3 {
+  --portrait-size: 57cqi;
+  position: relative;
+  align-content: center;
+  min-height: var(--portrait-size);
+  margin: 5px 0 7px;
+  /* The PNG has transparent margins on both sides of the drawing. */
+  padding-right: 46%;
+  font: 15.3cqi/.91 var(--serif);
+  letter-spacing: -.025em;
+}
+.collection-card h3::after, .collection-banner::before {
+  content: "";
+  aspect-ratio: 1;
+  background: var(--portrait) center / contain no-repeat;
+  pointer-events: none;
+}
+.collection-card h3::after {
+  position: absolute;
+  right: -5cqi;
+  top: 0;
+  width: var(--portrait-size);
+  filter: drop-shadow(0 0 0 #253955) drop-shadow(0 0 0 #253955);
+}
 .collection-copy { max-width: 29ch; color: var(--cover-muted); }
-.collection-card-footer { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--cover-rule); margin-top: 17px; padding-top: 11px; font-size: 13px; font-weight: 650; }
+.collection-card-footer { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--cover-rule); margin-top: 12px; padding-top: 9px; font-size: 13px; font-weight: 650; }
 .collections-page { padding-top: 29px; }
 .collections-heading { margin: 24px 0 35px; }
 .collections-heading h1 { font-size: clamp(55px, 7.4vw, 86px); }
-.collection-banner { margin: 21px 0 31px; padding: 29px 35px; }
+.collection-banner { display: flow-root; margin: 21px 0 31px; padding: 29px 35px; }
+.collection-banner::before { float: right; width: 27%; margin: -1% 0 0 2%; filter: drop-shadow(0 0 0 #253955); }
 .collection-banner h1 { margin: 7px 0 10px; font-size: clamp(47px, 6.4vw, 94px); }
 .collection-banner .collection-copy { max-width: 52ch; font-size: 16px; }
 .collection-piece-count { margin-top: 17px; font-weight: 650; }
@@ -174,7 +213,6 @@ body.discovery {
 
 @media (min-width: 1024px) {
   #allCollectionCards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  #allCollectionCards .collection-card h3 { font-size: clamp(48px, 5.25vw, 63px); }
 }
 @media (max-width: 900px) {
   .discover-score-actions { flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -211,15 +249,15 @@ body.discovery {
   .discover-score-actions .button { padding-inline: 8px; font-size: 12px; }
 }
 @media (max-width: 560px) {
-  .collection-card { padding: 11px; }
-  .collection-card h3 { margin: 9px 0 0; font-size: clamp(28px, 9.8vw, 48px); }
+  .collection-card { padding: clamp(9px, 3vw, 16px); }
+  .collection-card h3 { margin-block: 3px 0; }
+  .collection-banner::before { width: 42%; margin: -2% -2% 0 0; }
+  .collection-banner h1 { font-size: min(12vw, 47px); }
   .collection-card .collection-category { font-size: 9px; letter-spacing: .02em; }
   .collection-card .collection-copy { display: none; }
-  .collection-card-footer { margin-top: 8px; padding-top: 7px; font-size: 11px; }
+  .collection-card-footer { margin-top: 5px; padding-top: 5px; font-size: 11px; }
 }
 @media (max-width: 370px) {
   .discover-section-head { flex-wrap: wrap; }
-  .collection-card { padding: 9px; }
   .collection-card .collection-category { font-size: 8px; }
-  .collection-card h3 { font-size: clamp(26px, 9.25vw, 34px); }
 }
