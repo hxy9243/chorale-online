@@ -13,7 +13,7 @@ import {
   computeScoreMeasureMapping,
   DEFAULT_SCORE_ENGRAVING_OPTIONS,
   extractMusicXml, generateScorePdfHtml, parseMusicXmlForImport,
-  printScoreHtml, renderEngravedScore, WaterfallCanvasRenderer,
+  printScoreHtml, renderEngravedScore, renderScoreToWav, WaterfallCanvasRenderer,
   updateAbcHeaderMetadata,
 } from './vendor/chorale-score.mjs';
 import { recordVideo, recordingType } from './video.mjs';
@@ -1561,6 +1561,19 @@ async function download(format, status) {
       status.textContent = 'Choose Save as PDF in the print dialog.';
       return;
     }
+    if (format === 'audio') {
+      const button = $('downloadAudio');
+      button.disabled = true;
+      status.textContent = 'Rendering WAV audio…';
+      try {
+        const blob = await renderScoreToWav(state.sourceAbc);
+        saveFile(blob, 'audio/wav', 'wav', work?.title);
+        status.textContent = 'WAV audio downloaded.';
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
     const extension = format === 'abc' ? 'abc' : 'musicxml';
     if (downloadApi && state.mode === 'library') {
       const response = await getResource(`/api/download/${encodeURIComponent(work.id)}.${extension}`);
@@ -1799,6 +1812,7 @@ $('studioDownloadVideo').addEventListener('click', () => {
 $('scoreDownload').addEventListener('click', showImport);
 $('downloadXml').addEventListener('click', () => download('xml', $('downloadStatus')));
 $('downloadAbc').addEventListener('click', () => download('abc', $('downloadStatus')));
+$('downloadAudio').addEventListener('click', () => download('audio', $('downloadStatus')));
 $('printPdf').addEventListener('click', () => download('pdf', $('downloadStatus')));
 $('scoreVideo').addEventListener('click', showVideo);
 $('exportVideo').addEventListener('click', startVideo);
